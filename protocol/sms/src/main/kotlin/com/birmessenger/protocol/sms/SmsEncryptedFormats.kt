@@ -162,13 +162,11 @@ object SmsSecureV3Wire {
         bodyWithoutPrefix: String,
     ): String {
         val md = MessageDigest.getInstance("SHA-1")
-        var hash = bodyWithoutPrefix.toByteArray(Charsets.UTF_8)
+        var hash = (type.prefixKey + bodyWithoutPrefix).toByteArray(Charsets.UTF_8)
         repeat(HASH_ITERATIONS) {
             hash = md.digest(hash)
         }
-        val marker = type.prefixKey.toByteArray(Charsets.US_ASCII)
-        val prefixBytes = ByteArray(PREFIX_BYTES) { i -> (hash[i].toInt() xor marker[i].toInt()).toByte() }
-        return Base64.getEncoder().encodeToString(prefixBytes)
+        return Base64.getEncoder().encodeToString(hash.copyOfRange(0, PREFIX_BYTES))
     }
 
     fun wrapWithPrefix(
@@ -291,8 +289,7 @@ object DekuSmsWire {
     private const val PUBKEY_LEN = 32
     private const val HEADER_LEN = 4 + 1 + PUBKEY_LEN
 
-    fun isDekuFrame(data: ByteArray): Boolean =
-        data.size >= HEADER_LEN && MAGIC.indices.all { data[it] == MAGIC[it] }
+    fun isDekuFrame(data: ByteArray): Boolean = data.size >= HEADER_LEN && MAGIC.indices.all { data[it] == MAGIC[it] }
 
     fun encodeEncryptedMessage(
         plaintext: String,

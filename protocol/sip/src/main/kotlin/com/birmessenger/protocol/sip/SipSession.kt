@@ -197,7 +197,10 @@ class SipSession(
                 val peerAddr =
                     Factory.instance().createAddress(request.nativeTarget)
                         ?: error("Invalid SIP URI: ${request.nativeTarget}")
-                val room = linphoneCore.getChatRoom(peerAddr) ?: linphoneCore.createChatRoom(peerAddr)
+                val room =
+                    linphoneCore.getChatRoom(peerAddr)
+                        ?: linphoneCore.createChatRoom(peerAddr)
+                        ?: error("Unable to open SIP chat room")
                 val msg = room.createMessageFromUtf8(request.bodyText)
                 msg.send()
                 SendResult.Sent(
