@@ -20,4 +20,5 @@ val databaseModule =
         single { PeopleRepository(get(), get(), get(), get(), get(), get()) }
         single { ConversationRepository(get(), get(), get(), get(), get()) }
         single { DemoSandboxSeeder(get(), get()) }
+        single { BackupManager(get(), get()) }
     }

@@ -3,6 +3,7 @@ package com.birmessenger.app
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.birmessenger.core.database.AccountRepository
+import com.birmessenger.core.database.BackupManager
 import com.birmessenger.core.database.DemoSandboxSeeder
 import com.birmessenger.core.database.IdentityRepository
 import com.birmessenger.core.model.AccountId
@@ -35,12 +36,14 @@ data class AppShellUiState(
     val unifiedPushDistributors: List<String> = emptyList(),
     val activeUnifiedPushDistributor: String? = null,
     val matrixSimulatedOffline: Boolean = false,
+    val backupStatus: String? = null,
 )
 
 class AppShellViewModel(
     private val identityRepository: IdentityRepository,
     private val accountRepository: AccountRepository,
     private val demoSandboxSeeder: DemoSandboxSeeder,
+    private val backupManager: BackupManager,
     private val coordinator: ConnectionCoordinator,
     private val unifiedPushController: UnifiedPushController,
 ) : ViewModel() {
@@ -48,6 +51,7 @@ class AppShellViewModel(
     private val selectedIdentityId = MutableStateFlow<IdentityId?>(null)
     private val pushRefresh = MutableStateFlow(0)
     private val matrixOffline = MutableStateFlow(false)
+    private val backupStatus = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<AppShellUiState> =
         combine(
@@ -55,8 +59,8 @@ class AppShellViewModel(
             selectedTab,
             selectedIdentityId,
             coordinator.summary,
-            combine(pushRefresh, matrixOffline) { p, m -> p to m },
-        ) { identities, tab, activeId, connectivity, (_, simOffline) ->
+            combine(pushRefresh, matrixOffline, backupStatus) { _, m, b -> m to b },
+        ) { identities, tab, activeId, connectivity, (simOffline, bakStatus) ->
             val resolved =
                 identities.firstOrNull { it.id == activeId }
                     ?: identities.firstOrNull { it.isDefault }
@@ -70,6 +74,7 @@ class AppShellViewModel(
                 unifiedPushDistributors = unifiedPushController.availableDistributors(),
                 activeUnifiedPushDistributor = unifiedPushController.savedDistributor(),
                 matrixSimulatedOffline = simOffline,
+                backupStatus = bakStatus,
             )
         }.stateIn(
             scope = viewModelScope,
@@ -136,6 +141,43 @@ class AppShellViewModel(
         viewModelScope.launch {
             demoSandboxSeeder.seed(active.id)
             selectedTab.value = ShellTab.INBOX
+        }
+    }
+
+    suspend fun exportBackupBytes(passphrase: String): Result<ByteArray> {
+        val chars = passphrase.toCharArray()
+        return try {
+            runCatching { backupManager.exportEncrypted(chars) }.also { res ->
+                backupStatus.value =
+                    if (res.isSuccess) {
+                        "Exported encrypted .birmbak archive."
+                    } else {
+                        "Backup export failed: ${res.exceptionOrNull()?.message}"
+                    }
+            }
+        } finally {
+            chars.fill('\u0000')
+        }
+    }
+
+    fun importBackupBytes(
+        bytes: ByteArray,
+        passphrase: String,
+    ) {
+        viewModelScope.launch {
+            val chars = passphrase.toCharArray()
+            try {
+                runCatching { backupManager.importEncrypted(bytes, chars) }
+                    .onSuccess { summary ->
+                        backupStatus.value =
+                            "Restored ${summary.identities} identities, " +
+                                "${summary.people} people, ${summary.messages} messages."
+                    }.onFailure { err ->
+                        backupStatus.value = "Restore failed: ${err.message}"
+                    }
+            } finally {
+                chars.fill('\u0000')
+            }
         }
     }
 

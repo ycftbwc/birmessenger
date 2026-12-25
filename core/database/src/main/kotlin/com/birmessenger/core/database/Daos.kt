@@ -46,6 +46,9 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE enabled = 1 ORDER BY createdAtMs ASC")
     fun observeEnabled(): Flow<List<AccountEntity>>
 
+    @Query("SELECT * FROM accounts ORDER BY createdAtMs ASC")
+    suspend fun listAll(): List<AccountEntity>
+
     @Query("SELECT * FROM accounts WHERE id = :id")
     suspend fun getById(id: String): AccountEntity?
 
@@ -66,6 +69,9 @@ interface AccountDao {
 interface GroupDao {
     @Query("SELECT * FROM groups WHERE identityId = :identityId ORDER BY sortOrder ASC, name ASC")
     fun observeByIdentity(identityId: String): Flow<List<GroupEntity>>
+
+    @Query("SELECT * FROM groups ORDER BY sortOrder ASC, name ASC")
+    suspend fun listAll(): List<GroupEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: GroupEntity)
@@ -91,6 +97,9 @@ interface PersonDao {
     @Query("SELECT * FROM people WHERE identityId = :identityId ORDER BY pinned DESC, displayName ASC")
     fun observeByIdentity(identityId: String): Flow<List<PersonEntity>>
 
+    @Query("SELECT * FROM people ORDER BY pinned DESC, displayName ASC")
+    suspend fun listAll(): List<PersonEntity>
+
     @Query("SELECT * FROM people WHERE id = :id")
     suspend fun getById(id: String): PersonEntity?
 
@@ -115,6 +124,9 @@ interface PersonDao {
     @Query("SELECT * FROM person_addresses")
     fun observeAllAddresses(): Flow<List<PersonAddressEntity>>
 
+    @Query("SELECT * FROM person_addresses")
+    suspend fun listAllAddresses(): List<PersonAddressEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAddress(entity: PersonAddressEntity)
 
@@ -138,6 +150,9 @@ interface PersonDao {
 interface ConversationDao {
     @Query("SELECT * FROM conversations WHERE identityId = :identityId ORDER BY pinned DESC, lastMessageAtMs DESC")
     fun observeByIdentity(identityId: String): Flow<List<ConversationEntity>>
+
+    @Query("SELECT * FROM conversations ORDER BY pinned DESC, lastMessageAtMs DESC")
+    suspend fun listAll(): List<ConversationEntity>
 
     @Query(
         "SELECT * FROM conversations WHERE identityId = :identityId AND linkedPersonId = :personId " +
@@ -188,6 +203,9 @@ interface ConversationDao {
 interface MessageDao {
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY timestampMs ASC, id ASC")
     fun observeByConversation(conversationId: String): Flow<List<MessageEntity>>
+
+    @Query("SELECT * FROM messages ORDER BY timestampMs ASC, id ASC")
+    suspend fun listAll(): List<MessageEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: MessageEntity)

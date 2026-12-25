@@ -8,5 +8,6 @@ val serviceModule =
     module {
         single { ProtocolRegistry(getAll()) }
         single { UnifiedPushController(androidContext()) }
-        single { ConnectionCoordinator(androidContext(), get(), get(), get(), get(), get()) }
+        single { MessageNotificationManager(androidContext()) }
+        single { ConnectionCoordinator(androidContext(), get(), get(), get(), get(), get(), get()) }
     }

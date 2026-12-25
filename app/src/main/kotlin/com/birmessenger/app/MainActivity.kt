@@ -1,9 +1,12 @@
 package com.birmessenger.app
 
 import android.os.Bundle
+import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,12 +50,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.birmessenger.core.designsystem.BirMessengerTheme
 import com.birmessenger.core.designsystem.BirSpacing
@@ -75,6 +80,8 @@ import com.birmessenger.feature.conversation.ConversationTarget
 import com.birmessenger.feature.inbox.InboxScreen
 import com.birmessenger.feature.onboarding.AccountsScreen
 import com.birmessenger.feature.onboarding.AddAccountScreen
+import com.birmessenger.protocol.sms.DefaultSmsRoleHelper
+import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 
 private sealed interface DetailRoute {
@@ -112,10 +119,25 @@ class MainActivity : ComponentActivity() {
 private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showIdentitySheet by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var renamingIdentity by remember { mutableStateOf<Identity?>(null) }
     var activeRoute by remember { mutableStateOf<DetailRoute?>(null) }
+    var pendingBackupExportUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingBackupImportBytes by remember { mutableStateOf<ByteArray?>(null) }
+    val exportLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
+            pendingBackupExportUri = it
+        }
+    val importLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri?.let {
+                pendingBackupImportBytes =
+                    runCatching { context.contentResolver.openInputStream(it)?.use { s -> s.readBytes() } }
+                        .getOrNull()
+            }
+        }
     val activeIdentity = state.activeIdentity
 
     if (activeRoute != null && activeIdentity != null) {
@@ -172,6 +194,7 @@ private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
                 actions = {
                     activeIdentity?.let { identity ->
                         IconButton(onClick = { showIdentitySheet = true }) {
+                            // TalkBack label for active identity switcher
                             IdentityAvatar(
                                 displayName = identity.displayName,
                                 colorSeed = identity.colorSeed,
@@ -244,6 +267,8 @@ private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
                                     onSelectDistributor = viewModel::selectUnifiedPushDistributor,
                                     onLoadDemoSandbox = viewModel::loadDemoSandbox,
                                     onToggleMatrixOffline = viewModel::toggleDemoMatrixOffline,
+                                    onExportBackup = { exportLauncher.launch("birmessenger-backup.birmbak") },
+                                    onImportBackup = { importLauncher.launch(arrayOf("*/*")) },
                                 ),
                         )
                 }
@@ -280,6 +305,34 @@ private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
         )
     }
 
+    pendingBackupExportUri?.let { uri ->
+        BackupPassphraseDialog(
+            title = "Export Encrypted Backup (.birmbak)",
+            confirmLabel = "Export",
+            onDismiss = { pendingBackupExportUri = null },
+            onConfirm = { pass ->
+                pendingBackupExportUri = null
+                scope.launch {
+                    viewModel.exportBackupBytes(pass).onSuccess { bytes ->
+                        runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }
+                    }
+                }
+            },
+        )
+    }
+
+    pendingBackupImportBytes?.let { bytes ->
+        BackupPassphraseDialog(
+            title = "Restore Encrypted Backup (.birmbak)",
+            confirmLabel = "Restore",
+            onDismiss = { pendingBackupImportBytes = null },
+            onConfirm = { pass ->
+                pendingBackupImportBytes = null
+                viewModel.importBackupBytes(bytes, pass)
+            },
+        )
+    }
+
     renamingIdentity?.let { target ->
         IdentityNameDialog(
             title = stringResource(R.string.rename),
@@ -312,6 +365,8 @@ private data class SettingsActions(
     val onSelectDistributor: (String?) -> Unit,
     val onLoadDemoSandbox: () -> Unit,
     val onToggleMatrixOffline: () -> Unit,
+    val onExportBackup: () -> Unit,
+    val onImportBackup: () -> Unit,
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -417,6 +472,14 @@ private fun SettingsTab(
             }
         }
 
+        BackupSettingsCard(
+            status = state.backupStatus,
+            onExport = actions.onExportBackup,
+            onImport = actions.onImportBackup,
+        )
+
+        SmsRoleSettingsCard()
+
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(BirSpacing.Large),
@@ -429,6 +492,11 @@ private fun SettingsTab(
                     EncryptionBadge(SecurityLevel.E2EE_VERIFIED)
                     Text(stringResource(R.string.security_title), style = MaterialTheme.typography.titleMedium)
                 }
+                Text(
+                    "${state.connectivity.registeredProtocols.size}/${ProtocolType.entries.size} " +
+                        "protocol engines registered locally.",
+                    style = MaterialTheme.typography.labelSmall,
+                )
                 Text(stringResource(R.string.security_body), style = MaterialTheme.typography.bodySmall)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
@@ -439,6 +507,98 @@ private fun SettingsTab(
             }
         }
     }
+}
+
+@Composable
+private fun BackupSettingsCard(
+    status: String?,
+    onExport: () -> Unit,
+    onImport: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(BirSpacing.Large),
+            verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+        ) {
+            Text("Encrypted Local Backup (.birmbak)", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Argon2id + AES-256-GCM archive via Android Storage Access Framework. " +
+                    "No cloud servers involved.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            status?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
+                Button(onClick = onExport) { Text("Export") }
+                OutlinedButton(onClick = onImport) { Text("Restore") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmsRoleSettingsCard() {
+    val context = LocalContext.current
+    val isDefault = remember { DefaultSmsRoleHelper.isDefaultSmsApp(context) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(BirSpacing.Large),
+            verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+        ) {
+            Text("Default SMS App (ROLE_SMS)", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (isDefault) {
+                    "BirMessenger is your default SMS app (SMSecure v3 + DekuSMS active)."
+                } else {
+                    "Optional: opt in explicitly to handle SMS/MMS and encrypted SMS."
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (!isDefault) {
+                OutlinedButton(
+                    onClick = {
+                        DefaultSmsRoleHelper.buildRequestIntent(context)?.let {
+                            runCatching { context.startActivity(it) }
+                        }
+                    },
+                ) {
+                    Text("Set as default SMS app")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupPassphraseDialog(
+    title: String,
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var passphrase by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = passphrase,
+                onValueChange = { passphrase = it },
+                label = { Text("Passphrase") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(passphrase) }, enabled = passphrase.length >= 8) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+    )
 }
 
 @Composable

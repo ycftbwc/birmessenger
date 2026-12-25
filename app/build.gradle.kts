@@ -23,8 +23,8 @@ android {
         applicationId = "com.birmessenger.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.6.0-m4b"
+        versionCode = 10
+        versionName = "0.1.0"
         manifestPlaceholders["appAuthRedirectScheme"] = "com.birmessenger.oauth"
 
         if (!isReleaseAbiMode) {

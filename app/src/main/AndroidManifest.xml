@@ -102,6 +102,10 @@
             </intent-filter>
         </service>
 
+        <receiver
+            android:name="com.birmessenger.core.service.InlineReplyReceiver"
+            android:exported="false" />
+
         <service
             android:name="com.birmessenger.core.service.ConnectionForegroundService"
             android:exported="false"

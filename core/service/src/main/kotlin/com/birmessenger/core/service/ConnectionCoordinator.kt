@@ -18,6 +18,7 @@ import com.birmessenger.core.model.AccountId
 import com.birmessenger.core.model.ConnectionState
 import com.birmessenger.core.model.Conversation
 import com.birmessenger.core.model.ConversationKind
+import com.birmessenger.core.model.MessageDirection
 import com.birmessenger.core.model.ProtocolType
 import com.birmessenger.core.protocol.ConnectTrigger
 import com.birmessenger.core.protocol.ProtocolEvent
@@ -57,6 +58,7 @@ class ConnectionCoordinator(
     private val protocolRegistry: ProtocolRegistry,
     private val secretVault: SecretVault,
     private val dispatchers: AppDispatchers,
+    private val notificationManager: MessageNotificationManager,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
     private val sessions = ConcurrentHashMap<AccountId, ProtocolSession>()
@@ -185,6 +187,12 @@ class ConnectionCoordinator(
                                 )
                             }
                             conversationRepository.recordIncomingMessage(event.message)
+                            if (event.message.direction == MessageDirection.INCOMING) {
+                                val title =
+                                    existing?.title
+                                        ?: event.message.senderDisplayName.ifBlank { event.message.senderAddress }
+                                notificationManager.notifyIncoming(event.message, title)
+                            }
                         }
                         is ProtocolEvent.MessageStatusUpdated -> {
                             conversationRepository.updateMessageStatus(
