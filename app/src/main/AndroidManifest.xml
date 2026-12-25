@@ -112,14 +112,6 @@
             android:exported="false" />
 
         <service
-            android:name="com.android.mms.transaction.TransactionService"
-            android:exported="false" />
-
-        <receiver
-            android:name="com.klinker.android.send_message.MmsSentReceiver"
-            android:exported="false" />
-
-        <service
             android:name="com.birmessenger.protocol.sms.HeadlessSmsSendService"
             android:exported="true"
             android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE">

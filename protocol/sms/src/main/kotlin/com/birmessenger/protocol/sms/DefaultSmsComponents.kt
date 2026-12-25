@@ -148,10 +148,8 @@ class WapPushDeliverReceiver : BroadcastReceiver() {
                 ?.from
                 ?.string
                 ?.takeIf { it.isNotBlank() } ?: "mms"
-        val text =
-            parsed?.let { runCatching { MmsTextExtractor.extractTextFromPdu(it) }.getOrNull() }
-                ?.takeIf { it.isNotBlank() }
-                ?: "[MMS message received]"
+        val extracted = parsed?.let { runCatching { MmsTextExtractor.extractTextFromPdu(it) }.getOrNull() }
+        val text = extracted?.takeIf { it.isNotBlank() } ?: "[MMS message received]"
         SmsIncomingBus.emitMms(sender, text, System.currentTimeMillis())
     }
 }
