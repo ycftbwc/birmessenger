@@ -12,6 +12,7 @@ val smsProtocolModule =
                 context = androidContext(),
                 clock = get(),
                 dispatchers = get(),
+                appLockPreferences = get(),
             )
         } bind ProtocolPlugin::class
     }

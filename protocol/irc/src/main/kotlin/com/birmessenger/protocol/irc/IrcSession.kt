@@ -14,6 +14,7 @@ import com.birmessenger.core.model.MessageDirection
 import com.birmessenger.core.model.MessageId
 import com.birmessenger.core.model.MessageStatus
 import com.birmessenger.core.model.ProtocolType
+import com.birmessenger.core.model.Reaction
 import com.birmessenger.core.model.SecurityLevel
 import com.birmessenger.core.protocol.ActionResult
 import com.birmessenger.core.protocol.ConnectTrigger
@@ -58,6 +59,7 @@ private data class IrcAccountConfig(
     val username: String = "",
     val autoJoinChannels: String = "",
     val bouncerType: String = "direct",
+    val useSaslExternal: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_TLS_PORT = 6697
@@ -65,8 +67,11 @@ private data class IrcAccountConfig(
 }
 
 /**
- * Pure Kotlin coroutines IRCv3 session over strict TLS (SSLSocket) supporting soju/ZNC bouncers,
- * SASL SCRAM-SHA-256 / PLAIN, server-time, chathistory, multiline, read-marker, and client tags.
+ * Pure Kotlin coroutines IRCv3 session over strict TLS (SSLSocket) supporting:
+ * - Full IRCv3 capability suite, STS, `soju.im/bouncer-networks`, ZNC playback
+ * - SASL `EXTERNAL` (client cert), `SCRAM-SHA-256`, and `PLAIN`
+ * - `CHATHISTORY`, `draft/multiline`, `MARKREAD`, `+typing`, `+reply`, `+draft/react`, `BATCH`
+ * - Slash commands, channel modes/topic/members tracker, nick completion, highlights
  */
 class IrcSession(
     private val account: Account,
@@ -85,6 +90,10 @@ class IrcSession(
     override val events: Flow<ProtocolEvent> = _events.asSharedFlow()
 
     private val negotiatedCaps = ConcurrentHashMap.newKeySet<String>()
+    private val bouncerNetworks = ConcurrentHashMap<String, String>()
+    private val batchAccumulator = IrcBatchAccumulator()
+    val channelTracker = IrcChannelTracker()
+
     private var socket: SSLSocket? = null
     private var writer: BufferedWriter? = null
     private var readerJob: Job? = null
@@ -94,6 +103,7 @@ class IrcSession(
     private var saslClientFirstBare: String? = null
     private var saslExpectedServerSig: ByteArray? = null
     private var saslPassword: String? = null
+    private var useSaslExternal: Boolean = false
     private var autoJoinList: List<String> = emptyList()
 
     override suspend fun connect(trigger: ConnectTrigger) {
@@ -107,17 +117,20 @@ class IrcSession(
                 require(server.isNotBlank()) { "IRC server hostname is required" }
                 val port = stsPolicy?.port ?: cfg.port
                 currentNick = cfg.nick.ifBlank { account.address }
-                val user = cfg.username.ifBlank { currentNick }
+                useSaslExternal = cfg.useSaslExternal
                 saslPassword =
                     host.readSecret("irc_saslPassword_${account.id.value}")
                         ?: host.readSecret(account.secretRef ?: "")
-                autoJoinList =
-                    cfg.autoJoinChannels
-                        .split(',')
-                        .map { it.trim() }
-                        .filter { IrcAddressValidator.isChannel(it) }
+                autoJoinList = cfg.autoJoinChannels.split(',').map { it.trim() }.filter(IrcAddressValidator::isChannel)
 
-                val tlsSocket = SSLSocketFactory.getDefault().createSocket(server, port) as SSLSocket
+                val factory =
+                    if (useSaslExternal) {
+                        val p12 = loadOrCreateClientCert(currentNick)
+                        IrcClientCertHelper.buildSslContextWithClientCert(p12, CERT_PASS.toCharArray()).socketFactory
+                    } else {
+                        SSLSocketFactory.getDefault() as SSLSocketFactory
+                    }
+                val tlsSocket = factory.createSocket(server, port) as SSLSocket
                 tlsSocket.soTimeout = SOCKET_TIMEOUT_MS
                 tlsSocket.startHandshake()
                 socket = tlsSocket
@@ -126,13 +139,10 @@ class IrcSession(
 
                 sendRaw("CAP LS 302")
                 sendRaw("NICK $currentNick")
-                sendRaw("USER $user 0 * :BirMessenger User")
+                sendRaw("USER ${cfg.username.ifBlank { currentNick }} 0 * :BirMessenger User")
 
                 readerJob?.cancel()
-                readerJob =
-                    scope.launch {
-                        readLoop(reader)
-                    }
+                readerJob = scope.launch { readLoop(reader) }
             }.onFailure { err ->
                 val safe = SecretRedactor.redact(err.message ?: "IRC TLS connect failed")
                 updateState(ConnectionState.ERROR, safe)
@@ -180,44 +190,17 @@ class IrcSession(
             )
         }
         val activeWriter =
-            writer
-                ?: return SendResult.Failed(
-                    code = "OFFLINE",
-                    message = "IRC session is not connected",
-                    retryable = true,
-                )
+            writer ?: return SendResult.Failed("OFFLINE", "IRC session is not connected", retryable = true)
         return withContext(dispatchers.io) {
             runCatching {
-                val tags = mutableMapOf<String, String>()
-                request.replyToNativeId?.takeIf { it.isNotBlank() }?.let {
-                    tags["+draft/reply"] = it
-                    tags["+reply"] = it
-                }
-                val prefix = IrcMessageParser.formatTags(tags)
-                val supportsMultiline = "draft/multiline" in negotiatedCaps
-                if (supportsMultiline && request.bodyText.contains('\n')) {
-                    val ref = UUID.randomUUID().toString().take(BATCH_REF_LEN)
-                    val lines = IrcMultilineSplitter.buildBatchLines(ref, request.nativeTarget, request.bodyText)
-                    lines.forEachIndexed { idx, line ->
-                        val withTags = if (idx == 0) "$prefix$line" else line
-                        writeLine(activeWriter, withTags)
-                    }
+                val slash = IrcSlashCommandParser.parse(request.bodyText, request.nativeTarget)
+                if (slash != null) {
+                    dispatchSlash(activeWriter, slash, request.localMessageId.value)
                 } else {
-                    IrcMultilineSplitter.splitLines(request.bodyText).forEach { chunk ->
-                        writeLine(activeWriter, "${prefix}PRIVMSG ${request.nativeTarget} :$chunk")
-                    }
+                    sendPlainOrMultiline(activeWriter, request)
                 }
-                SendResult.Sent(
-                    nativeMessageId = "irc_${request.localMessageId.value}",
-                    serverTimestampMs = clock.nowMs(),
-                    encryptionLevel = SecurityLevel.TRANSPORT_TLS,
-                )
             }.getOrElse { err ->
-                SendResult.Failed(
-                    code = "IRC_SEND_FAILED",
-                    message = SecretRedactor.redact(err.message ?: "IRC send failed"),
-                    retryable = true,
-                )
+                SendResult.Failed("IRC_SEND_FAILED", SecretRedactor.redact(err.message ?: "IRC send failed"), true)
             }
         }
     }
@@ -252,14 +235,11 @@ class IrcSession(
                         ActionResult.Ok()
                     }
                     is ProtocolAction.React -> {
-                        val tagStr =
+                        val tags =
                             IrcMessageParser.formatTags(
-                                mapOf(
-                                    "+draft/react" to action.emoji,
-                                    "+draft/reply" to action.nativeMessageId,
-                                ),
+                                mapOf("+draft/react" to action.emoji, "+draft/reply" to action.nativeMessageId),
                             )
-                        sendRaw("${tagStr}TAGMSG ${action.nativeConversationId}")
+                        sendRaw("${tags}TAGMSG ${action.nativeConversationId}")
                         ActionResult.Ok()
                     }
                     is ProtocolAction.Custom -> handleCustomAction(action)
@@ -271,22 +251,118 @@ class IrcSession(
         }
 
     private fun handleCustomAction(action: ProtocolAction.Custom): ActionResult {
-        val target = action.params["channel"].orEmpty()
+        val channel = action.params["channel"].orEmpty()
         return when (action.actionId) {
-            "join_channel" -> {
-                if (!IrcAddressValidator.isChannel(target)) {
-                    ActionResult.Error("INVALID_CHANNEL", "Invalid channel: $target")
+            "join_channel" ->
+                if (!IrcAddressValidator.isChannel(channel)) {
+                    ActionResult.Error("INVALID_CHANNEL", "Invalid channel: $channel")
                 } else {
-                    sendRaw("JOIN $target")
+                    sendRaw("JOIN $channel")
+                    ActionResult.Ok()
+                }
+            "part_channel" -> {
+                sendRaw("PART $channel")
+                ActionResult.Ok()
+            }
+            "slash" -> {
+                val cmd = IrcSlashCommandParser.parse(action.params["cmd"].orEmpty(), channel)
+                if (cmd is IrcSlashCommand.Raw) {
+                    sendRaw(cmd.line)
+                    ActionResult.Ok()
+                } else if (cmd is IrcSlashCommand.Error) {
+                    ActionResult.Error("BAD_COMMAND", cmd.message)
+                } else {
                     ActionResult.Ok()
                 }
             }
-            "part_channel" -> {
-                sendRaw("PART $target")
+            "channel_info" -> {
+                val snap = channelTracker.snapshot(channel)
+                ActionResult.Ok(
+                    mapOf(
+                        "topic" to snap.topic,
+                        "modes" to snap.modes,
+                        "members" to snap.members.values.joinToString(",") { "${it.prefixes}${it.nick}" },
+                    ),
+                )
+            }
+            "list_bouncer_networks" -> {
+                sendRaw("BOUNCER LISTNETWORKS")
+                ActionResult.Ok(bouncerNetworks.toMap())
+            }
+            "add_bouncer_network" -> {
+                val addr = action.params["addr"].orEmpty()
+                val name = action.params["name"].orEmpty()
+                sendRaw("BOUNCER ADDNETWORK addr=$addr name=$name")
                 ActionResult.Ok()
+            }
+            "del_bouncer_network" -> {
+                sendRaw("BOUNCER DELNETWORK ${action.params["id"].orEmpty()}")
+                ActionResult.Ok()
+            }
+            "chathistory" -> {
+                val sub = action.params["mode"]?.uppercase() ?: "LATEST"
+                val ref = action.params["ref"] ?: "*"
+                val limit = action.params["limit"] ?: "50"
+                sendRaw("CHATHISTORY $sub $channel $ref $limit")
+                ActionResult.Ok()
+            }
+            "whois" -> {
+                sendRaw("WHOIS ${action.params["nick"].orEmpty()}")
+                ActionResult.Ok()
+            }
+            "complete_nick" -> {
+                val matches =
+                    IrcHighlightMatcher.completeNick(
+                        prefix = action.params["prefix"].orEmpty(),
+                        members = channelTracker.snapshot(channel).members.values.map { it.nick },
+                    )
+                ActionResult.Ok(mapOf("nicks" to matches.joinToString(",")))
             }
             else -> ActionResult.Error("UNSUPPORTED_ACTION", "Unknown IRC action: ${action.actionId}")
         }
+    }
+
+    private fun dispatchSlash(
+        w: BufferedWriter,
+        cmd: IrcSlashCommand,
+        localId: String,
+    ): SendResult =
+        when (cmd) {
+            is IrcSlashCommand.Raw -> {
+                writeLine(w, cmd.line)
+                SendResult.Sent("irc_$localId", clock.nowMs(), SecurityLevel.TRANSPORT_TLS)
+            }
+            is IrcSlashCommand.Action -> {
+                writeLine(w, "PRIVMSG ${cmd.target} :\u0001ACTION ${cmd.text}\u0001")
+                SendResult.Sent("irc_$localId", clock.nowMs(), SecurityLevel.TRANSPORT_TLS)
+            }
+            is IrcSlashCommand.Privmsg -> {
+                writeLine(w, "PRIVMSG ${cmd.target} :${cmd.text}")
+                SendResult.Sent("irc_$localId", clock.nowMs(), SecurityLevel.TRANSPORT_TLS)
+            }
+            is IrcSlashCommand.Error -> SendResult.Failed("BAD_COMMAND", cmd.message, retryable = false)
+        }
+
+    private fun sendPlainOrMultiline(
+        w: BufferedWriter,
+        request: SendRequest,
+    ): SendResult {
+        val tags = mutableMapOf<String, String>()
+        request.replyToNativeId?.takeIf { it.isNotBlank() }?.let {
+            tags["+draft/reply"] = it
+            tags["+reply"] = it
+        }
+        val prefix = IrcMessageParser.formatTags(tags)
+        if ("draft/multiline" in negotiatedCaps && request.bodyText.contains('\n')) {
+            val ref = UUID.randomUUID().toString().take(BATCH_REF_LEN)
+            val lines = IrcMultilineSplitter.buildBatchLines(ref, request.nativeTarget, request.bodyText)
+            lines.forEachIndexed { idx, line -> writeLine(w, if (idx == 0) "$prefix$line" else line) }
+        } else {
+            IrcMultilineSplitter.splitLines(request.bodyText).forEach { chunk ->
+                writeLine(w, "${prefix}PRIVMSG ${request.nativeTarget} :$chunk")
+            }
+        }
+        return SendResult.Sent("irc_${request.localMessageId.value}", clock.nowMs(), SecurityLevel.TRANSPORT_TLS)
     }
 
     private suspend fun readLoop(reader: BufferedReader) {
@@ -294,12 +370,11 @@ class IrcSession(
             val line = runCatching { reader.readLine() }.getOrNull() ?: break
             IrcMessageParser.parse(line)?.let(::handleIncoming)
         }
-        if (_state.value == ConnectionState.ONLINE) {
-            updateState(ConnectionState.OFFLINE, "Connection closed")
-        }
+        if (_state.value == ConnectionState.ONLINE) updateState(ConnectionState.OFFLINE, "Connection closed")
     }
 
     private fun handleIncoming(msg: IrcMessage) {
+        if (msg.command != "BATCH" && batchAccumulator.tryAppend(msg)) return
         when (msg.command) {
             "PING" -> sendRaw("PONG :${msg.trailing.orEmpty()}")
             "CAP" -> handleCap(msg)
@@ -312,10 +387,63 @@ class IrcSession(
             "001" -> {
                 updateState(ConnectionState.ONLINE, "Connected as $currentNick")
                 autoJoinList.forEach { sendRaw("JOIN $it") }
+                if ("soju.im/bouncer-networks" in negotiatedCaps) sendRaw("BOUNCER LISTNETWORKS")
             }
+            "BATCH" -> handleBatch(msg)
+            "BOUNCER" -> batchAccumulator.parseSojuNetwork(msg)?.let { (id, name) -> bouncerNetworks[id] = name }
             "PRIVMSG", "NOTICE" -> handlePrivmsg(msg)
             "TAGMSG" -> handleTagmsg(msg)
+            "TOPIC", "332" -> handleTopic(msg)
+            "MODE" -> if (msg.params.size >= 2) channelTracker.setModes(msg.params[0], msg.params.drop(1).joinToString(" "))
+            "JOIN", "PART", "NICK", "AWAY", "ACCOUNT", "SETNAME", "353" -> handleStateEvent(msg)
+            "FAIL", "WARN", "NOTE" -> {
+                val detail = msg.params.joinToString(" ")
+                _events.tryEmit(ProtocolEvent.ErrorOccurred(accountId, msg.command, detail, msg.command != "FAIL"))
+            }
             else -> Unit
+        }
+    }
+
+    private fun handleBatch(msg: IrcMessage) {
+        val first = msg.params.firstOrNull() ?: return
+        if (first.startsWith('+')) {
+            batchAccumulator.onBatchStart(msg)
+        } else if (first.startsWith('-')) {
+            val batch = batchAccumulator.onBatchEnd(msg) ?: return
+            batch.messages.forEach { m -> if (m.command == "PRIVMSG" || m.command == "NOTICE") handlePrivmsg(m) }
+        }
+    }
+
+    private fun handleTopic(msg: IrcMessage) {
+        val channel = if (msg.command == "332") msg.params.getOrNull(1) else msg.params.firstOrNull()
+        val topic = msg.trailing.orEmpty()
+        if (channel != null) channelTracker.setTopic(channel, topic)
+    }
+
+    private fun handleStateEvent(msg: IrcMessage) {
+        val nick = msg.senderNick.orEmpty()
+        when (msg.command) {
+            "JOIN" -> {
+                val chan = msg.params.firstOrNull() ?: return
+                val acct = msg.params.getOrNull(1)?.takeIf { it != "*" }
+                val real = msg.params.getOrNull(2)
+                channelTracker.addOrUpdateMember(chan, IrcChannelMember(nick, account = acct, realName = real))
+            }
+            "PART" -> msg.params.firstOrNull()?.let { channelTracker.removeMember(it, nick) }
+            "NICK" -> msg.trailing?.let { channelTracker.renameNick(nick, it) }
+            "AWAY" -> channelTracker.setAway(nick, msg.trailing)
+            "ACCOUNT" -> channelTracker.setAccount(nick, msg.params.firstOrNull()?.takeIf { it != "*" })
+            "SETNAME" -> msg.trailing?.let { channelTracker.setRealName(nick, it) }
+            "353" -> parseNamesReply(msg)
+        }
+    }
+
+    private fun parseNamesReply(msg: IrcMessage) {
+        val chan = msg.params.getOrNull(2) ?: return
+        msg.trailing.orEmpty().split(' ').filter { it.isNotBlank() }.forEach { token ->
+            val prefixes = token.takeWhile { it in "~&@%+" }
+            val bare = token.substring(prefixes.length).substringBefore('!')
+            if (bare.isNotBlank()) channelTracker.addOrUpdateMember(chan, IrcChannelMember(bare, prefixes))
         }
     }
 
@@ -325,29 +453,26 @@ class IrcSession(
         when (sub) {
             "LS" -> {
                 val capMap =
-                    capsText
-                        .split(' ')
-                        .filter { it.isNotBlank() }
-                        .associate { token ->
-                            val eq = token.indexOf('=')
-                            if (eq == -1) token to null else token.substring(0, eq) to token.substring(eq + 1)
-                        }
+                    capsText.split(' ').filter { it.isNotBlank() }.associate { token ->
+                        val eq = token.indexOf('=')
+                        if (eq == -1) token to null else token.substring(0, eq) to token.substring(eq + 1)
+                    }
                 stsPolicy = IrcStsPolicyParser.parse(capMap["sts"]) ?: stsPolicy
                 val toRequest = DESIRED_CAPS.filter { it in capMap }
-                if (toRequest.isNotEmpty()) {
-                    sendRaw("CAP REQ :${toRequest.joinToString(" ")}")
-                } else {
-                    sendRaw("CAP END")
-                }
+                if (toRequest.isNotEmpty()) sendRaw("CAP REQ :${toRequest.joinToString(" ")}") else sendRaw("CAP END")
             }
             "ACK" -> {
                 capsText.split(' ').filter { it.isNotBlank() }.forEach { negotiatedCaps += it }
-                if ("sasl" in negotiatedCaps && !saslPassword.isNullOrBlank()) {
-                    val mech = "SCRAM-SHA-256"
-                    saslMechanism = mech
-                    sendRaw("AUTHENTICATE $mech")
-                } else {
-                    sendRaw("CAP END")
+                when {
+                    "sasl" in negotiatedCaps && useSaslExternal -> {
+                        saslMechanism = "EXTERNAL"
+                        sendRaw("AUTHENTICATE EXTERNAL")
+                    }
+                    "sasl" in negotiatedCaps && !saslPassword.isNullOrBlank() -> {
+                        saslMechanism = "SCRAM-SHA-256"
+                        sendRaw("AUTHENTICATE SCRAM-SHA-256")
+                    }
+                    else -> sendRaw("CAP END")
                 }
             }
             "NAK" -> sendRaw("CAP END")
@@ -356,51 +481,63 @@ class IrcSession(
 
     private fun handleAuthenticate(msg: IrcMessage) {
         val arg = msg.params.firstOrNull().orEmpty()
+        if (saslMechanism == "EXTERNAL") {
+            if (arg == "+") sendRaw("AUTHENTICATE +")
+            return
+        }
         val pwd = saslPassword ?: return
         if (arg == "+") {
             if (saslMechanism == "SCRAM-SHA-256") {
                 val (full, bare) = IrcSaslAuth.buildClientFirst(currentNick, IrcSaslAuth.generateClientNonce())
                 saslClientFirstBare = bare
-                val b64 = Base64.getEncoder().encodeToString(full.toByteArray(Charsets.UTF_8))
-                sendRaw("AUTHENTICATE $b64")
+                sendRaw("AUTHENTICATE ${Base64.getEncoder().encodeToString(full.toByteArray(Charsets.UTF_8))}")
             } else {
                 sendRaw("AUTHENTICATE ${IrcSaslAuth.encodePlain(currentNick, currentNick, pwd)}")
             }
         } else if (saslMechanism == "SCRAM-SHA-256") {
-            val decoded = String(Base64.getDecoder().decode(arg), Charsets.UTF_8)
-            val bare = saslClientFirstBare
-            val expectedSig = saslExpectedServerSig
-            if (expectedSig != null) {
-                if (!IrcSaslAuth.verifyServerFinal(decoded, expectedSig)) {
-                    updateState(ConnectionState.AUTH_ERROR, "SCRAM server signature mismatch")
-                    sendRaw("AUTHENTICATE *")
-                }
-            } else if (bare != null) {
-                val computed = IrcSaslAuth.computeClientFinal(pwd, bare, decoded)
-                if (computed == null) {
-                    sendRaw("AUTHENTICATE *")
-                } else {
-                    saslExpectedServerSig = computed.second
-                    val b64 = Base64.getEncoder().encodeToString(computed.first.toByteArray(Charsets.UTF_8))
-                    sendRaw("AUTHENTICATE $b64")
-                }
+            handleScramChallenge(arg, pwd)
+        }
+    }
+
+    private fun handleScramChallenge(
+        arg: String,
+        pwd: String,
+    ) {
+        val decoded = String(Base64.getDecoder().decode(arg), Charsets.UTF_8)
+        val expectedSig = saslExpectedServerSig
+        val bare = saslClientFirstBare
+        if (expectedSig != null) {
+            if (!IrcSaslAuth.verifyServerFinal(decoded, expectedSig)) {
+                updateState(ConnectionState.AUTH_ERROR, "SCRAM server signature mismatch")
+                sendRaw("AUTHENTICATE *")
+            }
+        } else if (bare != null) {
+            val computed = IrcSaslAuth.computeClientFinal(pwd, bare, decoded)
+            if (computed == null) {
+                sendRaw("AUTHENTICATE *")
+            } else {
+                saslExpectedServerSig = computed.second
+                sendRaw("AUTHENTICATE ${Base64.getEncoder().encodeToString(computed.first.toByteArray(Charsets.UTF_8))}")
             }
         }
     }
 
     private fun handlePrivmsg(msg: IrcMessage) {
         val target = msg.params.firstOrNull() ?: return
-        val body = msg.trailing ?: return
+        val rawBody = msg.trailing ?: return
         val sender = msg.senderNick ?: target
         val isChan = IrcAddressValidator.isChannel(target)
         val convNativeId = if (isChan) target else sender
         val convId = ConversationId("irc_${account.id.value}_$convNativeId")
-        val ts =
-            msg.tags["time"]
-                ?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
-                ?: clock.nowMs()
+        val ts = msg.tags["time"]?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: clock.nowMs()
         val msgId = msg.tags["msgid"] ?: "irc_${ts}_${UUID.randomUUID().toString().take(BATCH_REF_LEN)}"
         val isOwn = sender.equals(currentNick, ignoreCase = true)
+        val body =
+            if (rawBody.startsWith("\u0001ACTION ") && rawBody.endsWith('\u0001')) {
+                "* $sender ${rawBody.removePrefix("\u0001ACTION ").removeSuffix("\u0001")}"
+            } else {
+                rawBody
+            }
 
         _events.tryEmit(
             ProtocolEvent.ConversationUpserted(
@@ -444,11 +581,29 @@ class IrcSession(
         msg.tags["+typing"]?.let { typing ->
             _events.tryEmit(ProtocolEvent.TypingChanged(convId, sender, typing == "active"))
         }
+        val react = msg.tags["+draft/react"]
+        val replyTo = msg.tags["+draft/reply"] ?: msg.tags["+reply"]
+        if (!react.isNullOrBlank() && !replyTo.isNullOrBlank()) {
+            _events.tryEmit(
+                ProtocolEvent.ReactionUpdated(
+                    Reaction(MessageId("irc_${account.id.value}_$replyTo"), sender, react, clock.nowMs()),
+                    added = true,
+                ),
+            )
+        }
+    }
+
+    private suspend fun loadOrCreateClientCert(nick: String): ByteArray {
+        val key = "irc_p12_${account.id.value}"
+        val existing = host.readSecret(key)
+        if (!existing.isNullOrBlank()) return Base64.getDecoder().decode(existing)
+        val generated = IrcClientCertHelper.generatePkcs12(nick, CERT_PASS.toCharArray())
+        host.writeSecret(key, Base64.getEncoder().encodeToString(generated))
+        return generated
     }
 
     private fun sendRaw(line: String) {
-        val w = writer ?: return
-        writeLine(w, line)
+        writer?.let { writeLine(it, line) }
     }
 
     @Synchronized
@@ -473,22 +628,38 @@ class IrcSession(
         private const val EVENT_BUFFER_CAPACITY = 128
         private const val SOCKET_TIMEOUT_MS = 180_000
         private const val BATCH_REF_LEN = 8
+        private const val CERT_PASS = "birmessenger-irc"
         private val DESIRED_CAPS =
             listOf(
+                "cap-notify",
+                "sts",
+                "utf8only",
                 "sasl",
                 "server-time",
+                "msgid",
                 "echo-message",
                 "labeled-response",
+                "standard-replies",
                 "batch",
                 "chathistory",
                 "draft/chathistory",
                 "message-tags",
                 "draft/multiline",
                 "draft/read-marker",
-                "sts",
                 "account-tag",
+                "account-notify",
                 "away-notify",
+                "extended-join",
                 "multi-prefix",
+                "chghost",
+                "setname",
+                "userhost-in-names",
+                "bot",
+                "invite-notify",
+                "soju.im/bouncer-networks",
+                "znc.in/playback",
+                "znc.in/self-message",
+                "znc.in/batch/playback",
             )
     }
 }

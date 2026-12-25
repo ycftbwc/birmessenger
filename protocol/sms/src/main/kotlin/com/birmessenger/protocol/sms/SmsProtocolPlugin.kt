@@ -12,11 +12,13 @@ import com.birmessenger.core.protocol.ProtocolExtensionDescriptor
 import com.birmessenger.core.protocol.ProtocolHost
 import com.birmessenger.core.protocol.ProtocolPlugin
 import com.birmessenger.core.protocol.ProtocolSession
+import com.birmessenger.core.security.AppLockPreferences
 
 class SmsProtocolPlugin(
     private val context: Context,
     private val clock: AppClock,
     private val dispatchers: AppDispatchers,
+    private val appLockPreferences: AppLockPreferences? = null,
 ) : ProtocolPlugin {
     override val type: ProtocolType = ProtocolType.SMS
     override val displayName: String = "SMS / MMS"
@@ -41,7 +43,15 @@ class SmsProtocolPlugin(
     override fun createSession(
         account: Account,
         host: ProtocolHost,
-    ): ProtocolSession = SmsSession(context.applicationContext, account, host, clock, dispatchers)
+    ): ProtocolSession =
+        SmsSession(
+            context = context.applicationContext,
+            account = account,
+            host = host,
+            clock = clock,
+            dispatchers = dispatchers,
+            appLockPreferences = appLockPreferences,
+        )
 
     override fun onboardingSchema(): OnboardingDescriptor =
         OnboardingDescriptor(

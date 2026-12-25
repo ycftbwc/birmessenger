@@ -10,6 +10,7 @@ val mumbleProtocolModule =
             MumbleProtocolPlugin(
                 clock = get(),
                 dispatchers = get(),
+                pinStore = get(),
             )
         } bind ProtocolPlugin::class
     }

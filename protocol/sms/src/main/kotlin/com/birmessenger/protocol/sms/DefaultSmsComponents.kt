@@ -11,6 +11,8 @@ import android.os.Bundle
 import android.os.IBinder
 import android.provider.Telephony
 import android.telephony.SmsMessage
+import com.google.android.mms.pdu_alt.PduParser
+import com.klinker.android.send_message.MmsTextExtractor
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -26,6 +28,18 @@ sealed interface IncomingSmsEvent {
         val sender: String,
         val data: ByteArray,
         val timestampMs: Long,
+    ) : IncomingSmsEvent
+
+    data class Mms(
+        val sender: String,
+        val body: String,
+        val timestampMs: Long,
+    ) : IncomingSmsEvent
+
+    data class DeliveryStatus(
+        val messageId: String,
+        val delivered: Boolean,
+        val ok: Boolean,
     ) : IncomingSmsEvent
 }
 
@@ -47,6 +61,22 @@ object SmsIncomingBus {
         timestampMs: Long,
     ) {
         _events.tryEmit(IncomingSmsEvent.Binary(sender, data, timestampMs))
+    }
+
+    fun emitMms(
+        sender: String,
+        body: String,
+        timestampMs: Long,
+    ) {
+        _events.tryEmit(IncomingSmsEvent.Mms(sender, body, timestampMs))
+    }
+
+    fun emitStatus(
+        messageId: String,
+        delivered: Boolean,
+        ok: Boolean,
+    ) {
+        _events.tryEmit(IncomingSmsEvent.DeliveryStatus(messageId, delivered, ok))
     }
 
     private const val BUFFER_CAPACITY = 64
@@ -112,7 +142,31 @@ class WapPushDeliverReceiver : BroadcastReceiver() {
     ) {
         if (intent.action != Telephony.Sms.Intents.WAP_PUSH_DELIVER_ACTION) return
         val pdu = intent.getByteArrayExtra("data") ?: return
-        SmsIncomingBus.emitBinary("mms", pdu, System.currentTimeMillis())
+        val parsed = runCatching { PduParser(pdu, false).parse() }.getOrNull()
+        val sender = parsed?.from?.string?.takeIf { it.isNotBlank() } ?: "mms"
+        val text =
+            parsed?.let { runCatching { MmsTextExtractor.extractTextFromPdu(it) }.getOrNull() }
+                ?.takeIf { it.isNotBlank() }
+                ?: "[MMS message received]"
+        SmsIncomingBus.emitMms(sender, text, System.currentTimeMillis())
+    }
+}
+
+class SmsStatusReceiver : BroadcastReceiver() {
+    override fun onReceive(
+        context: Context,
+        intent: Intent,
+    ) {
+        val msgId = intent.getStringExtra(EXTRA_MESSAGE_ID) ?: return
+        val delivered = intent.action == ACTION_SMS_DELIVERED
+        val ok = resultCode == Activity.RESULT_OK
+        SmsIncomingBus.emitStatus(msgId, delivered, ok)
+    }
+
+    companion object {
+        const val ACTION_SMS_SENT = "com.birmessenger.protocol.sms.SMS_SENT"
+        const val ACTION_SMS_DELIVERED = "com.birmessenger.protocol.sms.SMS_DELIVERED"
+        const val EXTRA_MESSAGE_ID = "extra_message_id"
     }
 }
 

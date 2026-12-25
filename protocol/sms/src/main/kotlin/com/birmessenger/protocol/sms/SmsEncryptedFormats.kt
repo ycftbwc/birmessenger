@@ -1,6 +1,8 @@
 package com.birmessenger.protocol.sms
 
 import com.birmessenger.core.model.SmsEncryptionFormat
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.bouncycastle.crypto.agreement.X25519Agreement
 import org.bouncycastle.crypto.generators.X25519KeyPairGenerator
 import org.bouncycastle.crypto.params.X25519KeyGenerationParameters
@@ -238,6 +240,50 @@ object SmsSecureV3Wire {
         return index to total
     }
 
+    fun encryptSignalToParts(
+        engine: SignalSmsRatchetEngine,
+        peerAddress: String,
+        plaintext: String,
+        identifier: Byte,
+    ): List<String> {
+        val packet = engine.encrypt(peerAddress, plaintext.toByteArray(Charsets.UTF_8))
+        val msgType = if (packet.isPreKeyMessage) SmsSecureMessageType.PREKEY else SmsSecureMessageType.SECURE
+        val b64 = Base64.getEncoder().encodeToString(packet.ciphertext)
+        return splitMultipart(msgType, b64, identifier)
+    }
+
+    fun decryptSignalPayload(
+        engine: SignalSmsRatchetEngine,
+        peerAddress: String,
+        type: SmsSecureMessageType,
+        base64Payload: String,
+    ): String {
+        val raw = Base64.getDecoder().decode(base64Payload)
+        val packet =
+            SignalEncryptedPacket(
+                isPreKeyMessage = type == SmsSecureMessageType.PREKEY,
+                ciphertext = raw,
+            )
+        return String(engine.decrypt(peerAddress, packet), Charsets.UTF_8)
+    }
+
+    fun encodeKeyExchangeParts(
+        bundle: SmsKeyExchangeBundle,
+        identifier: Byte,
+    ): List<String> {
+        val b64 = Base64.getEncoder().encodeToString(signalJson.encodeToString(bundle).toByteArray(Charsets.UTF_8))
+        return splitMultipart(SmsSecureMessageType.KEY_EXCHANGE, b64, identifier)
+    }
+
+    fun decodeKeyExchangePayload(base64Payload: String): SmsKeyExchangeBundle {
+        val raw = String(Base64.getDecoder().decode(base64Payload), Charsets.UTF_8)
+        return signalJson.decodeFromString(raw)
+    }
+
+    fun encodeEndSessionPart(identifier: Byte): String =
+        splitMultipart(SmsSecureMessageType.END_SESSION, "RU5E", identifier).first()
+
+    private val signalJson = Json { ignoreUnknownKeys = true }
     private const val MAX_PARTS = 16
     private const val PUBKEY_LEN = 32
     private const val HEX_RADIX = 16
@@ -278,18 +324,75 @@ enum class DekuSmsPacketType(
     KEY_EXCHANGE(1),
     ENCRYPTED_MSG(2),
     END_SESSION(3),
+    PREKEY_MSG(4),
 }
 
 /**
- * DekuSMS compatible binary data-SMS framing over DATA_SMS_RECEIVED / SmsManager.sendDataMessage.
+ * DekuSMS compatible binary data-SMS framing over DATA_SMS_RECEIVED / SmsManager.sendDataMessage,
+ * including Signal Double Ratchet packets and multi-part binary chunking (<= 133 bytes per PDU).
  */
 object DekuSmsWire {
     const val DATA_SMS_PORT: Short = 10900
+    const val MAX_DATA_SMS_BYTES = 133
     private val MAGIC = byteArrayOf('D'.code.toByte(), 'K'.code.toByte(), 'v'.code.toByte(), '1'.code.toByte())
     private const val PUBKEY_LEN = 32
     private const val HEADER_LEN = 4 + 1 + PUBKEY_LEN
+    private const val CHUNK_HEADER_LEN = 4 + 1 + 1 + 1 + 1
+    private val SIGNAL_MAGIC =
+        byteArrayOf('D'.code.toByte(), 'K'.code.toByte(), 'S'.code.toByte(), '2'.code.toByte())
+    private val signalJson = Json { ignoreUnknownKeys = true }
 
-    fun isDekuFrame(data: ByteArray): Boolean = data.size >= HEADER_LEN && MAGIC.indices.all { data[it] == MAGIC[it] }
+    fun isDekuFrame(data: ByteArray): Boolean =
+        (data.size >= HEADER_LEN && MAGIC.indices.all { data[it] == MAGIC[it] }) ||
+            (data.size >= CHUNK_HEADER_LEN && SIGNAL_MAGIC.indices.all { data[it] == SIGNAL_MAGIC[it] })
+
+    fun encodeSignalFrames(
+        type: DekuSmsPacketType,
+        payload: ByteArray,
+        msgId: Byte,
+    ): List<ByteArray> {
+        val budget = MAX_DATA_SMS_BYTES - CHUNK_HEADER_LEN
+        val total = maxOf(1, (payload.size + budget - 1) / budget)
+        require(total <= MAX_BINARY_PARTS) { "DekuSMS binary frame exceeds $MAX_BINARY_PARTS parts" }
+        return (0 until total).map { idx ->
+            val start = idx * budget
+            val end = minOf(payload.size, start + budget)
+            val slice = payload.copyOfRange(start, end)
+            ByteBuffer
+                .allocate(CHUNK_HEADER_LEN + slice.size)
+                .put(SIGNAL_MAGIC)
+                .put(type.wireByte)
+                .put(msgId)
+                .put(idx.toByte())
+                .put(total.toByte())
+                .put(slice)
+                .array()
+        }
+    }
+
+    fun encodeSignalMessageFrames(
+        engine: SignalSmsRatchetEngine,
+        peerAddress: String,
+        plaintext: String,
+        msgId: Byte,
+    ): List<ByteArray> {
+        val pkt = engine.encrypt(peerAddress, plaintext.toByteArray(Charsets.UTF_8))
+        val type = if (pkt.isPreKeyMessage) DekuSmsPacketType.PREKEY_MSG else DekuSmsPacketType.ENCRYPTED_MSG
+        return encodeSignalFrames(type, pkt.ciphertext, msgId)
+    }
+
+    fun encodeKeyExchangeFrames(
+        bundle: SmsKeyExchangeBundle,
+        msgId: Byte,
+    ): List<ByteArray> {
+        val raw = signalJson.encodeToString(bundle).toByteArray(Charsets.UTF_8)
+        return encodeSignalFrames(DekuSmsPacketType.KEY_EXCHANGE, raw, msgId)
+    }
+
+    fun isSignalFrame(data: ByteArray): Boolean =
+        data.size >= CHUNK_HEADER_LEN && SIGNAL_MAGIC.indices.all { data[it] == SIGNAL_MAGIC[it] }
+
+    private const val MAX_BINARY_PARTS = 16
 
     fun encodeEncryptedMessage(
         plaintext: String,
@@ -319,6 +422,42 @@ object DekuSmsWire {
         val key = SmsE2eeCipher.deriveSharedSecret(recipientPrivateKey, senderPub)
         val plain = String(SmsE2eeCipher.decrypt(payload, key), Charsets.UTF_8)
         return type to plain
+    }
+}
+
+data class AssembledBinaryFrame(
+    val type: DekuSmsPacketType,
+    val payload: ByteArray,
+)
+
+class BinarySmsChunkBuffer {
+    private val parts = mutableMapOf<String, MutableMap<Int, ByteArray>>()
+
+    @Synchronized
+    fun addChunk(
+        sender: String,
+        frame: ByteArray,
+    ): AssembledBinaryFrame? {
+        if (!DekuSmsWire.isSignalFrame(frame)) return null
+        val type = DekuSmsPacketType.entries.firstOrNull { it.wireByte == frame[4] } ?: return null
+        val msgId = frame[5].toInt() and BYTE_MASK
+        val idx = frame[6].toInt() and BYTE_MASK
+        val total = frame[7].toInt() and BYTE_MASK
+        val chunk = frame.copyOfRange(HEADER_LEN, frame.size)
+        val key = "$sender:$msgId"
+        val map = parts.getOrPut(key) { mutableMapOf() }
+        map[idx] = chunk
+        if (map.size < total) return null
+        parts.remove(key)
+        val size = (0 until total).sumOf { map[it]?.size ?: 0 }
+        val out = ByteBuffer.allocate(size)
+        (0 until total).forEach { i -> map[i]?.let(out::put) }
+        return AssembledBinaryFrame(type, out.array())
+    }
+
+    companion object {
+        private const val HEADER_LEN = 8
+        private const val BYTE_MASK = 0xFF
     }
 }
 

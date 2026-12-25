@@ -11,10 +11,12 @@ import com.birmessenger.core.protocol.ProtocolExtensionDescriptor
 import com.birmessenger.core.protocol.ProtocolHost
 import com.birmessenger.core.protocol.ProtocolPlugin
 import com.birmessenger.core.protocol.ProtocolSession
+import com.birmessenger.core.security.TlsPinStore
 
 class MumbleProtocolPlugin(
     private val clock: AppClock,
     private val dispatchers: AppDispatchers,
+    private val pinStore: TlsPinStore = TlsPinStore(),
 ) : ProtocolPlugin {
     override val type: ProtocolType = ProtocolType.MUMBLE
     override val displayName: String = "Mumble"
@@ -39,7 +41,7 @@ class MumbleProtocolPlugin(
     override fun createSession(
         account: Account,
         host: ProtocolHost,
-    ): ProtocolSession = MumbleSession(account, host, clock, dispatchers)
+    ): ProtocolSession = MumbleSession(account, host, clock, dispatchers, pinStore)
 
     override fun onboardingSchema(): OnboardingDescriptor =
         OnboardingDescriptor(

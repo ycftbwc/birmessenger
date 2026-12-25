@@ -37,6 +37,39 @@ class IrcTests {
     }
 
     @Test
+    fun parsesSlashCommandsHighlightsAndBouncer() {
+        val me = IrcSlashCommandParser.parse("/me waves", "#dev")
+        assertTrue(me is IrcSlashCommand.Action && me.target == "#dev" && me.text == "waves")
+        val add = IrcSlashCommandParser.parse("/bouncer add ircs://irc.libera.chat:6697 libera", "#dev")
+        assertTrue(add is IrcSlashCommand.Raw && add.line.contains("ADDNETWORK"))
+        val ban = IrcSlashCommandParser.parse("/ban *!*@bad.host", "#dev")
+        assertTrue(ban is IrcSlashCommand.Raw && ban.line == "MODE #dev +b *!*@bad.host")
+
+        assertTrue(IrcHighlightMatcher.isMentioned("hey alice, check this", "alice"))
+        assertFalse(IrcHighlightMatcher.isMentioned("malice is here", "alice"))
+        assertEquals(listOf("alice", "alison"), IrcHighlightMatcher.completeNick("al", listOf("bob", "alison", "alice")))
+
+        val acc = IrcBatchAccumulator()
+        val netMsg = IrcMessageParser.parse("BOUNCER NETWORK 42 name=Libera;state=connected")!!
+        assertEquals("42" to "Libera", acc.parseSojuNetwork(netMsg))
+
+        val tracker = IrcChannelTracker()
+        tracker.setTopic("#dev", "BirMessenger HQ")
+        tracker.addOrUpdateMember("#dev", IrcChannelMember("alice", "@"))
+        tracker.renameNick("alice", "alice_")
+        assertEquals("BirMessenger HQ", tracker.snapshot("#dev").topic)
+        assertTrue(tracker.snapshot("#dev").members.containsKey("alice_"))
+    }
+
+    @Test
+    fun generatesPureJvmClientCertForSaslExternal() {
+        val p12 = IrcClientCertHelper.generatePkcs12("alice", "pass".toCharArray())
+        assertTrue(p12.isNotEmpty())
+        val ctx = IrcClientCertHelper.buildSslContextWithClientCert(p12, "pass".toCharArray())
+        assertNotNull(ctx.socketFactory)
+    }
+
+    @Test
     fun encodesPlainAndBuildsScramChallenge() {
         val plain = IrcSaslAuth.encodePlain("alice", "alice", "s3cr3t")
         assertTrue(plain.isNotBlank())

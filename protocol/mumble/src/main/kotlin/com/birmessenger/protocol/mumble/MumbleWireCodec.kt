@@ -20,6 +20,7 @@ enum class MumbleControlType(
     USER_STATE(9),
     TEXT_MESSAGE(11),
     CRYPT_SETUP(15),
+    PERMISSION_QUERY(20),
     ;
 
     companion object {
@@ -92,6 +93,112 @@ object MumbleWireCodec {
         writeVarintField(out, 3, channelId.toLong() and UINT32_MASK)
         writeStringField(out, 5, message)
         return out.toByteArray()
+    }
+
+    fun encodeDirectTextMessage(
+        sessionId: Int,
+        message: String,
+    ): ByteArray {
+        val out = ByteArrayOutputStream()
+        writeVarintField(out, 2, sessionId.toLong() and UINT32_MASK)
+        writeStringField(out, 5, message)
+        return out.toByteArray()
+    }
+
+    fun encodeJoinChannel(channelId: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        writeVarintField(out, 5, channelId.toLong() and UINT32_MASK)
+        return out.toByteArray()
+    }
+
+    fun encodeSelfMuteDeaf(
+        selfMute: Boolean,
+        selfDeaf: Boolean,
+    ): ByteArray {
+        val out = ByteArrayOutputStream()
+        writeVarintField(out, 6, if (selfMute) 1L else 0L)
+        writeVarintField(out, 7, if (selfDeaf) 1L else 0L)
+        return out.toByteArray()
+    }
+
+    fun decodeVarintField(
+        bytes: ByteArray,
+        targetFieldNumber: Int,
+    ): Long? {
+        var idx = 0
+        while (idx < bytes.size) {
+            val (tag, nextIdx) = readProtoVarint(bytes, idx)
+            val fieldNo = (tag ushr 3).toInt()
+            val wireType = (tag and 0x07).toInt()
+            idx = nextIdx
+            when (wireType) {
+                0 -> {
+                    val (v, after) = readProtoVarint(bytes, idx)
+                    if (fieldNo == targetFieldNumber) return v
+                    idx = after
+                }
+                2 -> {
+                    val (len, bodyStart) = readProtoVarint(bytes, idx)
+                    idx = bodyStart + len.toInt()
+                }
+                else -> return null
+            }
+        }
+        return null
+    }
+
+    fun decodeBytesField(
+        bytes: ByteArray,
+        targetFieldNumber: Int,
+    ): ByteArray? {
+        var idx = 0
+        while (idx < bytes.size) {
+            val (tag, nextIdx) = readProtoVarint(bytes, idx)
+            val fieldNo = (tag ushr 3).toInt()
+            val wireType = (tag and 0x07).toInt()
+            idx = nextIdx
+            when (wireType) {
+                0 -> idx = readProtoVarint(bytes, idx).second
+                2 -> {
+                    val (len, bodyStart) = readProtoVarint(bytes, idx)
+                    val end = bodyStart + len.toInt()
+                    if (fieldNo == targetFieldNumber && end <= bytes.size) {
+                        return bytes.copyOfRange(bodyStart, end)
+                    }
+                    idx = end
+                }
+                else -> return null
+            }
+        }
+        return null
+    }
+
+    fun encodeLegacyAudioPacket(
+        sequence: Long,
+        opusFrame: ByteArray,
+        posX: Float? = null,
+        posY: Float? = null,
+        posZ: Float? = null,
+    ): ByteArray {
+        val out = ByteArrayOutputStream()
+        out.write(0x80) // type 4 (Opus) << 5 | target 0
+        out.write(encodeMumbleVarint(sequence))
+        out.write(encodeMumbleVarint(opusFrame.size.toLong()))
+        out.write(opusFrame)
+        if (posX != null && posY != null && posZ != null) {
+            val buf = ByteBuffer.allocate(12).putFloat(posX).putFloat(posY).putFloat(posZ)
+            out.write(buf.array())
+        }
+        return out.toByteArray()
+    }
+
+    fun decodeLegacyAudioPacket(packet: ByteArray): Pair<Long, ByteArray>? {
+        if (packet.size < 3) return null
+        val (seq, afterSeq) = decodeMumbleVarint(packet, 1)
+        val (lenRaw, bodyStart) = decodeMumbleVarint(packet, afterSeq)
+        val opusLen = (lenRaw and 0x1FFF).toInt()
+        if (bodyStart + opusLen > packet.size) return null
+        return seq to packet.copyOfRange(bodyStart, bodyStart + opusLen)
     }
 
     fun decodeStringField(
