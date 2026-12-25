@@ -1,0 +1,47 @@
+pluginManagement {
+    repositories {
+        google {
+            content {
+                includeGroupByRegex("com\.android.*")
+                includeGroupByRegex("com\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        maven {
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        maven {
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+        }
+        mavenCentral()
+        maven {
+            url = uri("https://download.linphone.org/releases/maven_repository")
+            content {
+                includeGroupByRegex("org\.linphone.*")
+            }
+        }
+        maven {
+            url = uri("https://jitpack.io")
+            content {
+                includeGroupByRegex("com\.github\.(FossifyOrg|smswithoutborders).*")
+                includeGroupByRegex("org\.fossify.*")
+            }
+        }
+    }
+}
+
+enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
+
+rootProject.name = "BirMessenger"
+
+include(":app")
+include(":core:model")

@@ -1,0 +1,208 @@
+# BirMessenger — Feature Matrix
+
+> Snapshot: **2026-12-25** (Pre-code M0 baseline). Updated continuously as milestones M1–M5 land.
+
+## Legend
+- **Priority:** `P0` = Core vertical slice (must ship), `P1` = Important parity feature, `P2` = Nice-to-have, `Won't` = Infeasible / legally blocked / non-self-contained (with explicit reason).
+- **Status:** `Planned` · `In Progress` · `Done` · `Won't`
+
+---
+
+## 0. Core App & Cross-Protocol Features
+
+| Feature | Priority | Status | Notes |
+| --- | --- | --- | --- |
+| Multiple isolated identities (name, avatar, accounts, contacts, settings) | P0 | Planned | M1/M2 |
+| Person address book with unlimited protocol addresses | P0 | Planned | M2 |
+| Manual drag-to-reorder protocol priority per person | P0 | Planned | M2 |
+| Groups/tags with inheritable default protocol priority | P0 | Planned | M2 |
+| Fallback rules (auto/suggest) with **never-silent-encryption-downgrade** | P0 | Planned | M2 + unit tests |
+| Unified person timeline + per-protocol thread toggle | P0 | Planned | Non-destructive Room aggregation |
+| Protocol-native multi-party rooms pinned/tagged in unified inbox (never merged) | P0 | Planned | M2 |
+| Unknown sender -> "New person" / "Add to existing person" + manual merge/split | P1 | Planned | M2 |
+| Optional local-only Android Contacts import (permission-gated) | P1 | Planned | M2/M5 |
+| Unified inbox filters (identity, group, protocol, unread) & instant FTS search | P0 | Planned | M2 |
+| Optimistic sending, skeleton loading, offline/error states | P0 | Planned | M1/M2 |
+| Material 3 dynamic color, light/dark, TalkBack, font scaling, i18n strings | P0 | Planned | M1/M5 |
+| Notifications with inline reply & mark-read | P1 | Planned | M2/M5 |
+| Media picker, camera, voice messages, share-sheet target | P1 | Planned | M3/M5 |
+| SQLCipher DB + Android Keystore key wrapping + no cloud backup | P0 | Planned | M1 |
+| Encrypted local `.birmbak` backup/export/import (Argon2id + AES-256-GCM) | P1 | Planned | M5 |
+| Self-contained `ConnectionForegroundService` + Doze/NetworkCallback + WorkManager | P0 | Planned | M1 |
+| Optional UnifiedPush wake-up enhancement (zero hard dependency) | P2 | Planned | M3/M5 |
+| Optional biometric/PIN app lock & `FLAG_SECURE` | P2 | Planned | M5 |
+| Guided in-app onboarding for every protocol (zero external app prompts) | P0 | Planned | M2–M4 |
+
+---
+
+## 1. IRC / IRCv3 (`:protocol:irc`)
+*References studied: Goguma, Halloy, Gamja, Quassel, Revolution IRC, The Lounge.*
+
+| Feature | Priority | Status | Notes |
+| --- | --- | --- | --- |
+| Direct TLS connection (port 6697 default, SNI, cert verify + TOFU opt-in) | P0 | Planned | Custom Kotlin coroutines engine |
+| `cap-3.2`, `cap-notify`, `sts`, `utf8only` | P0 | Planned | Strict Transport Security persisted |
+| `sasl` (`PLAIN`, `EXTERNAL` client cert, `SCRAM-SHA-256`) | P0 | Planned | |
+| Send/receive channel & direct messages (`PRIVMSG`, `NOTICE`, `/me`) | P0 | Planned | |
+| `message-tags`, `server-time`, `msgid`, `batch`, `echo-message`, `labeled-response`, `standard-replies` | P0 | Planned | |
+| `account-tag`, `account-notify`, `away-notify`, `extended-join`, `multi-prefix`, `chghost`, `setname`, `userhost-in-names`, `bot`, `invite-notify` | P1 | Planned | |
+| `soju` bouncer first-class (`soju.im/bouncer-networks`, `BOUNCER LIST/ADD/DELNETWORK`) | P0 | Planned | Single socket multiplexing |
+| ZNC bouncer playback (`znc.in/playback`, `znc.in/self-message`, `znc.in/batch/playback`) | P1 | Planned | |
+| `draft/chathistory` (`LATEST`, `BEFORE`, `AFTER`, `BETWEEN`, `AROUND`, `TARGETS`) | P0 | Planned | History gap backfill |
+| `draft/read-marker` (`MARKREAD`) | P1 | Planned | Cross-device read sync |
+| `draft/multiline` send & receive (with `LINELEN` split fallback) | P1 | Planned | |
+| Client-only tags: `+typing`, `+reply`, `+draft/react`, `+draft/channel-context` | P1 | Planned | |
+| Protocol-native channel modes (`+o/+v/+m/+i/+t/+k/+l`), topic, bans, WHOIS, slash cmds | P1 | Planned | Exposed via `ProtocolExtension` |
+| Nick completion & highlight/mention rules | P1 | Planned | |
+| DCC file transfers / DCC chat | Won't | Won't | Exposes peer IP directly, unencrypted legacy protocol, unreliable behind mobile NAT; insecure for default messenger |
+
+---
+
+## 2. XMPP (`:protocol:xmpp`)
+*References studied: Monocles Chat, Conversations, Dino. Compliance baseline: `XEP-0479` (2023).*
+
+| Feature | Priority | Status | Notes |
+| --- | --- | --- | --- |
+| Account login (RFC 6120/6121, SRV + `XEP-0368` Direct TLS, SASL2/SCRAM) | P0 | Planned | Smack `4.5.0` modular conn |
+| 1:1 text messaging, presence, roster management | P0 | Planned | |
+| `XEP-0198` Stream Management + `XEP-0352` CSI | P0 | Planned | Mobile reliability & battery |
+| `XEP-0280` Message Carbons + `XEP-0313` MAM history sync | P0 | Planned | Multi-device & gap backfill |
+| `XEP-0384` OMEMO 0.3 (`eu.siacs.conversations.axolotl`) + trust/QR verify | P0 | Planned | Default E2EE for 1:1 & private MUC |
+| `XEP-0384` OMEMO:2 (`urn:xmpp:omemo:2`) + `XEP-0420` SCE dual-namespace interop | P1 | Planned | Interop with Dino/Monocles |
+| `XEP-0363` HTTP Upload + `XEP-0454` OMEMO encrypted media (`aesgcm://`) | P0 | Planned | Images, files, voice notes |
+| `XEP-0045` MUC (public channels & private OMEMO groups) + `XEP-0402` Bookmarks 2 + `XEP-0421` Occupant IDs | P0 | Planned | |
+| `XEP-0333` Displayed Markers + `XEP-0085` Chat States | P1 | Planned | |
+| `XEP-0308` Last Message Correction (edits) | P1 | Planned | |
+| `XEP-0424` Message Retraction | P1 | Planned | |
+| `XEP-0444` Message Reactions + `XEP-0461` Message Replies | P1 | Planned | Custom Smack providers |
+| `XEP-0393` Message Styling (bold/italic/strike/code/quote) | P2 | Planned | |
+| `XEP-0166`/`0167`/`0176`/`0353` Jingle 1:1 A/V calls + Telecom | P1 | Planned | In-app via `stream-webrtc-android 1.3.10` |
+| `XEP-0234` Jingle File Transfer | P2 | Planned | |
+| `XEP-0272` MUJI group calls / `XEP-0482` Call Invites | P2 | Planned | Shared WebRTC stack |
+| `XEP-0357` Push Notifications (optional UnifiedPush) | P2 | Planned | Optional enhancer only |
+| In-band account registration (`XEP-0077`) | P2 | Planned | |
+
+---
+
+## 3. Matrix (`:protocol:matrix`)
+*References studied: Element X Android, FluffyChat.*
+
+| Feature | Priority | Status | Notes |
+| --- | --- | --- | --- |
+| Password login & OAuth2/OIDC SSO via Custom Tabs (`MSC3861`) | P0 | Planned | `matrix-rust-sdk 2026.12.22` |
+| Simplified Sliding Sync (`MSC4186`) room list & live sync | P0 | Planned | |
+| 1:1 & room text messaging, optimistic send, pagination | P0 | Planned | |
+| E2EE (`vodozemac` Olm/Megolm) enabled by default in DMs & private rooms | P0 | Planned | |
+| Cross-signing, Secret Storage / Recovery Key Backup (`SSSS`), SAS Emoji & QR verification | P0 | Planned | |
+| Replies, reactions, edits, redactions, read receipts, typing indicators | P1 | Planned | |
+| Encrypted attachments, images, video, voice messages | P0 | Planned | |
+| Matrix Spaces hierarchy & room moderation/power levels | P1 | Planned | Protocol-native extension UI |
+| Threads (`MSC3440`) & Polls | P1 | Planned | |
+| In-app MatrixRTC (`MSC4143` + `MSC4195` LiveKit E2EE) 1:1 & group A/V calls | P1 | Planned | `livekit-android 2.32.0` (or `element-call` if AGPL) — **NO external Element Call / Jitsi app** |
+| Matrix Push Gateway registration (optional UnifiedPush) | P2 | Planned | Optional enhancer only |
+| Embedded HTML widgets / third-party iframe integrations | Won't | Won't | Security/sandbox scope & often point to external hosted apps (e.g., Jitsi); native calls replace call widgets |
+
+---
+
+## 4. Delta Chat (`:protocol:deltachat`)
+*References studied: Delta Chat Android, Delta Chat Desktop (`chatmail/core` JSON-RPC).*
+
+| Feature | Priority | Status | Notes |
+| --- | --- | --- | --- |
+| Embedded `deltachat-rpc-server` `v2.73.0` (JSON-RPC 2.0 over stdio) | P0 | Planned | Packaged in `jniLibs` (`arm64-v8a`, `armeabi-v7a`) |
+| `dcaccount:` (Chatmail instant relay) & `dclogin:` QR + manual IMAP/SMTP setup | P0 | Planned | |
+| 1:1 & group messaging with mandatory Autocrypt E2EE | P0 | Planned | |
+| SecureJoin QR (`OPENPGP4FPR:`) contact verification & Verified Groups | P0 | Planned | |
+| Replies, reactions, edits, delete/retract, read receipts (`MDN`) | P1 | Planned | |
+| Images, files, voice messages | P0 | Planned | |
+| Disappearing messages & broadcast lists | P1 | Planned | |
+| Multi-device transfer / second-device QR & core backup export | P1 | Planned | |
+| Polls & live location streaming | P2 | Planned | |
+| Sandboxed in-app Webxdc (`.xdc`) mini-apps (strict offline WebView) | P2 | Planned | Zero network egress, narrow JS bridge |
+| `x86_64` prebuilt binary | P2 | Planned | Upstream v2.73.0 releases `arm64-v8a`/`armeabi-v7a` only; optional `cargo-ndk` CI recipe |
+
+---
+
+## 5. Email (`:protocol:email`)
+*References studied: Thunderbird for Android / K-9 Mail, FairEmail.*
+
+| Feature | Priority | Status | Notes |
+| --- | --- | --- | --- |
+| IMAP (`RFC 3501`/`9051`) + SMTP (`RFC 5321`/`8314`) TLS account setup | P0 | Planned | `angus-mail 2.0.5` |
+| OAuth2 / `XOAUTH2` / `OAUTHBEARER` via system browser / Custom Tabs (`AppAuth`) | P0 | Planned | Zero embedded login WebView |
+| `IDLE` (`RFC 2177`), `CONDSTORE` (`RFC 4551`), `QRESYNC` (`RFC 5162`), `UIDPLUS`, `MOVE`, `SPECIAL-USE` | P0 | Planned | Watchdog + `WorkManager` fallback |
+| Conversation threading (`In-Reply-To`, `References`, JWZ-style) | P0 | Planned | Unified view + full email view |
+| Full normal email composer (Subject, To/Cc/Bcc, attachments, reply/reply-all/forward) | P0 | Planned | Never flattened to plain chat |
+| Folder drawer, move/archive/delete/spam/star/read-unread | P1 | Planned | |
+| Sanitized HTML / plaintext toggle, **remote images blocked by default**, raw headers viewer | P1 | Planned | |
+| Built-in OpenPGP (`RFC 9580`/`4880`, PGP/MIME `RFC 3156`) via `pgpainless-core 2.0.5` | P0 | Planned | **NO OpenKeychain required** |
+| Autocrypt Level 1 (`Autocrypt` & `Autocrypt-Gossip` headers, key gen/import/export) | P1 | Planned | Never silent downgrade |
+| JMAP Core + Mail (`RFC 8620`/`8621`) + EventSource push | P1 | Planned | `rs.ltt.jmap:jmap-client 0.9.0` |
+| S/MIME encryption & signing | P2 | Planned | |
+| OpenPGP WKD / HKP keyserver lookup (explicit user toggle) | P2 | Planned | Privacy-preserving opt-in |
+
+---
+
+## 6. SIP (`:protocol:sip`)
+*References studied: Linphone Android, Baresip Studio.*
+
+| Feature | Priority | Status | Notes |
+| --- | --- | --- | --- |
+| Multi-account SIP registration over TLS (`SIPS`) with `RFC 5626` Outbound | P0 | Planned | `linphone-sdk-android 5.5.52` (or `baresip` if permissive) |
+| Audio calls (Opus, G.722, PCMU/PCMA) with ICE/STUN/TURN | P0 | Planned | In-app, zero external dialer |
+| `SRTP` (`RFC 3711`) + **`ZRTP` (`RFC 6189`)** with SAS verification UI | P0 | Planned | Never silent downgrade to RTP |
+| `SIP MESSAGE` (`RFC 3428`) instant messaging | P0 | Planned | Integrated into Person timeline |
+| Android Telecom framework (`androidx.core:core-telecom 1.1.0`) | P0 | Planned | Bluetooth, lock-screen, call hold |
+| Video calls (VP8 / H.264) & camera switching | P1 | Planned | |
+| DTMF dialpad (RFC 2833 / SIP INFO), hold/resume, mute, speaker | P1 | Planned | |
+| Blind/attended call transfer & call history | P1 | Planned | |
+| Optional `RFC 8599` SIP Push Notifications via UnifiedPush | P2 | Planned | Optional enhancer only |
+| Custom codec priority, outbound proxy & STUN/TURN configuration | P1 | Planned | Protocol-native settings |
+
+---
+
+## 7. SMS / MMS & Encrypted SMS (`:protocol:sms`)
+*References studied: Fossify Messages, QKSMS/QUIK, SMSecure (`org.jimvixx.smsecure` v1.5.2), Deku SMS (`v0.79.0`).*
+
+| Feature | Priority | Status | Notes |
+| --- | --- | --- | --- |
+| Android Default SMS App Role (`RoleManager.ROLE_SMS` / API 26–28 intent) + 4 required components | P0 | Planned | Explicit user opt-in only |
+| Send/receive plain SMS (single & multipart, delivery/sent reports, multi-SIM) | P0 | Planned | `SmsManager` |
+| Paginated import/sync of existing `content://sms` & `content://mms` threads | P0 | Planned | |
+| MMS send/receive (group MMS, images, APN config) | P1 | Planned | `FossifyOrg/mmslib` (Apache-2.0) |
+| **Built-in Encrypted SMS (SMSecure / Silence v3 wire-compat)** | P0 | Planned | Standard GSM-7 Base64 SMS + 4-char `WirePrefix` + 153-char app-level multipart + Double Ratchet; **NO external app** |
+| Safety number / fingerprint QR verification for encrypted SMS peers | P1 | Planned | |
+| Live SMS segment counter (shows 2–3 segment E2EE overhead clearly) | P1 | Planned | |
+| Explicit plain-SMS warning banner & never silent downgrade from encrypted session | P0 | Planned | |
+| Number blocking / spam filtering (local list) | P2 | Planned | |
+| Scheduled SMS sending | P2 | Planned | |
+| Encrypted MMS attachments | P2 | Planned | Text E2EE ships first in M4 |
+| **Built-in Encrypted SMS (DekuSMS data-SMS wire-compat)** | P1 | Planned | X25519 DH + Double Ratchet over `DATA_SMS_RECEIVED` / `sendDataMessage`; per-contact selectable + auto-detect; UI warns about carrier/iOS data-SMS drop caveats |
+
+---
+
+## 8. RCS (`Won't (for now)`)
+*Reference studied: Google Messages, AOSP `android.telephony.ims`, GSMA `RCC.71 v4.0`.*
+
+| Feature | Priority | Status | Notes |
+| --- | --- | --- | --- |
+| Send/receive P2P RCS messages, typing, read receipts, group chats, MLS E2EE | Won't | Won't | **No public Android SDK or `ROLE_RCS`.** `ImsRcsManager`, `RcsUceAdapter`, and `PERFORM_IMS_SINGLE_REGISTRATION` are `@SystemApi`/carrier-certified only; Google Jibe locks P2P RCS to Google-authorized clients; no open API exists as of Dec 2026. Will not wrap Google Messages or bypass attestation. See `docs/research/rcs.md`. |
+
+---
+
+## 9. Mumble (`:protocol:mumble`)
+*References studied: Mumla / Humla, Mumble Desktop.*
+
+| Feature | Priority | Status | Notes |
+| --- | --- | --- | --- |
+| TLS TCP control channel (`Mumble.proto`, 6-byte framing) + TOFU server cert pin | P0 | Planned | Pure Kotlin engine |
+| X.509 client certificate generation (in-app), PKCS#12 import/export (SAF), password auth | P0 | Planned | Reuses BouncyCastle |
+| Mumble `< 1.5` legacy varint UDP **and** `>= 1.5` `MumbleUDP.proto` + `OCB2-AES128` + TCP tunnel fallback | P0 | Planned | Full modern server compat |
+| Opus 48 kHz encode/decode via `Concentus 1.0.2` (zero NDK) | P0 | Planned | Swappable `OpusCodec` seam |
+| Nested channel tree, join/switch channels, user list, talking indicators | P0 | Planned | |
+| Channel & direct user text chat | P0 | Planned | Integrated into inbox/timeline |
+| Push-to-Talk (PTT) & Voice Activity Detection (VAD) + mute/deafen | P0 | Planned | Hardware AEC/NS when available |
+| Active-voice `microphone` foreground service + notification mute/disconnect | P0 | Planned | |
+| Local mute/deafen, server ACL indicators, priority speaker | P1 | Planned | |
+| Basic positional audio XYZ transmit & stereo L/R panning | P2 | Planned | |
+| Game-process memory hooks for automatic positional audio | Won't | Won't | Desktop-only feature; forbidden/infeasible under Android app sandboxing |
