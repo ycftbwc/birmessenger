@@ -148,10 +148,10 @@
 
 | Feature | Priority | Status | Notes |
 | --- | --- | --- | --- |
-| Multi-account SIP registration over TLS (`SIPS`) with `RFC 5626` Outbound | P0 | Planned | `linphone-sdk-android 5.5.52` (or `baresip` if permissive) |
+| Multi-account SIP registration over TLS (`SIPS`) with `RFC 5626` Outbound | P0 | In Progress | `linphone-sdk-android 5.5.52` wired (M4b) |
 | Audio calls (Opus, G.722, PCMU/PCMA) with ICE/STUN/TURN | P0 | Planned | In-app, zero external dialer |
-| `SRTP` (`RFC 3711`) + **`ZRTP` (`RFC 6189`)** with SAS verification UI | P0 | Planned | Never silent downgrade to RTP |
-| `SIP MESSAGE` (`RFC 3428`) instant messaging | P0 | Planned | Integrated into Person timeline |
+| `SRTP` (`RFC 3711`) + **`ZRTP` (`RFC 6189`)** with SAS verification UI | P0 | In Progress | Mandatory ZRTP/SRTP + SAS `StateFlow` wired (M4b) |
+| `SIP MESSAGE` (`RFC 3428`) instant messaging | P0 | In Progress | Wired in `SipSession` w/ strict guard (M4b) |
 | Android Telecom framework (`androidx.core:core-telecom 1.1.0`) | P0 | Planned | Bluetooth, lock-screen, call hold |
 | Video calls (VP8 / H.264) & camera switching | P1 | Planned | |
 | DTMF dialpad (RFC 2833 / SIP INFO), hold/resume, mute, speaker | P1 | Planned | |
@@ -166,18 +166,18 @@
 
 | Feature | Priority | Status | Notes |
 | --- | --- | --- | --- |
-| Android Default SMS App Role (`RoleManager.ROLE_SMS` / API 26–28 intent) + 4 required components | P0 | Planned | Explicit user opt-in only |
+| Android Default SMS App Role (`RoleManager.ROLE_SMS` / API 26–28 intent) + 4 required components | P0 | In Progress | All 4 components + `DefaultSmsRoleHelper` wired (M4b) |
 | Send/receive plain SMS (single & multipart, delivery/sent reports, multi-SIM) | P0 | Planned | `SmsManager` |
 | Paginated import/sync of existing `content://sms` & `content://mms` threads | P0 | Planned | |
 | MMS send/receive (group MMS, images, APN config) | P1 | Planned | `FossifyOrg/mmslib` (Apache-2.0) |
-| **Built-in Encrypted SMS (SMSecure / Silence v3 wire-compat)** | P0 | Planned | Standard GSM-7 Base64 SMS + 4-char `WirePrefix` + 153-char app-level multipart + Double Ratchet; **NO external app** |
+| **Built-in Encrypted SMS (SMSecure / Silence v3 wire-compat)** | P0 | In Progress | `WirePrefix` + 153-char multipart + X25519/AES-GCM tested (M4b) |
 | Safety number / fingerprint QR verification for encrypted SMS peers | P1 | Planned | |
-| Live SMS segment counter (shows 2–3 segment E2EE overhead clearly) | P1 | Planned | |
+| Live SMS segment counter (shows 2–3 segment E2EE overhead clearly) | P1 | In Progress | `SmsSegmentCounter` GSM-7/UCS-2 tested (M4b) |
 | Explicit plain-SMS warning banner & never silent downgrade from encrypted session | P0 | Planned | |
 | Number blocking / spam filtering (local list) | P2 | Planned | |
 | Scheduled SMS sending | P2 | Planned | |
 | Encrypted MMS attachments | P2 | Planned | Text E2EE ships first in M4 |
-| **Built-in Encrypted SMS (DekuSMS data-SMS wire-compat)** | P1 | Planned | X25519 DH + Double Ratchet over `DATA_SMS_RECEIVED` / `sendDataMessage`; per-contact selectable + auto-detect; UI warns about carrier/iOS data-SMS drop caveats |
+| **Built-in Encrypted SMS (DekuSMS data-SMS wire-compat)** | P1 | In Progress | `DKv1` binary data-SMS framing + receiver + tests (M4b) |
 
 ---
 
@@ -195,10 +195,10 @@
 
 | Feature | Priority | Status | Notes |
 | --- | --- | --- | --- |
-| TLS TCP control channel (`Mumble.proto`, 6-byte framing) + TOFU server cert pin | P0 | Planned | Pure Kotlin engine |
+| TLS TCP control channel (`Mumble.proto`, 6-byte framing) + TOFU server cert pin | P0 | In Progress | `MumbleWireCodec` + `MumbleSession` wired & tested (M4b) |
 | X.509 client certificate generation (in-app), PKCS#12 import/export (SAF), password auth | P0 | Planned | Reuses BouncyCastle |
-| Mumble `< 1.5` legacy varint UDP **and** `>= 1.5` `MumbleUDP.proto` + `OCB2-AES128` + TCP tunnel fallback | P0 | Planned | Full modern server compat |
-| Opus 48 kHz encode/decode via `Concentus 1.0.2` (zero NDK) | P0 | Planned | Swappable `OpusCodec` seam |
+| Mumble `< 1.5` legacy varint UDP **and** `>= 1.5` `MumbleUDP.proto` + `OCB2-AES128` + TCP tunnel fallback | P0 | In Progress | Varint + `MumbleOcb2Aes128` round-trip tested (M4b) |
+| Opus 48 kHz encode/decode via `Concentus 1.0.2` (zero NDK) | P0 | In Progress | `ConcentusOpusCodec` 48 kHz round-trip tested (M4b) |
 | Nested channel tree, join/switch channels, user list, talking indicators | P0 | Planned | |
 | Channel & direct user text chat | P0 | Planned | Integrated into inbox/timeline |
 | Push-to-Talk (PTT) & Voice Activity Detection (VAD) + mute/deafen | P0 | Planned | Hardware AEC/NS when available |

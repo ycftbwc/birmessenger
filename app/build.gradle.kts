@@ -23,8 +23,8 @@ android {
         applicationId = "com.birmessenger.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.5.0-m4a"
+        versionCode = 6
+        versionName = "0.6.0-m4b"
         manifestPlaceholders["appAuthRedirectScheme"] = "com.birmessenger.oauth"
 
         if (!isReleaseAbiMode) {
@@ -88,6 +88,7 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            pickFirsts += listOf("**/libc++_shared.so")
         }
         resources {
             pickFirsts +=
@@ -151,6 +152,9 @@ dependencies {
     implementation(projects.protocol.irc)
     implementation(projects.protocol.deltachat)
     implementation(projects.protocol.email)
+    implementation(projects.protocol.sms)
+    implementation(projects.protocol.sip)
+    implementation(projects.protocol.mumble)
     implementation(projects.feature.inbox)
     implementation(projects.feature.contacts)
     implementation(projects.feature.conversation)

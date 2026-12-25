@@ -1,0 +1,142 @@
+package com.birmessenger.protocol.sms
+
+import android.app.Activity
+import android.app.Service
+import android.app.role.RoleManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
+import android.provider.Telephony
+import android.telephony.SmsMessage
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+
+sealed interface IncomingSmsEvent {
+    data class Text(
+        val sender: String,
+        val body: String,
+        val timestampMs: Long,
+    ) : IncomingSmsEvent
+
+    data class Binary(
+        val sender: String,
+        val data: ByteArray,
+        val timestampMs: Long,
+    ) : IncomingSmsEvent
+}
+
+object SmsIncomingBus {
+    private val _events = MutableSharedFlow<IncomingSmsEvent>(extraBufferCapacity = BUFFER_CAPACITY)
+    val events: SharedFlow<IncomingSmsEvent> = _events.asSharedFlow()
+
+    fun emitText(
+        sender: String,
+        body: String,
+        timestampMs: Long,
+    ) {
+        _events.tryEmit(IncomingSmsEvent.Text(sender, body, timestampMs))
+    }
+
+    fun emitBinary(
+        sender: String,
+        data: ByteArray,
+        timestampMs: Long,
+    ) {
+        _events.tryEmit(IncomingSmsEvent.Binary(sender, data, timestampMs))
+    }
+
+    private const val BUFFER_CAPACITY = 64
+}
+
+/**
+ * Helper for checking and requesting Android's Default SMS App Role (`ROLE_SMS`).
+ */
+object DefaultSmsRoleHelper {
+    fun isDefaultSmsApp(context: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val rm = context.getSystemService(RoleManager::class.java)
+            rm?.isRoleHeld(RoleManager.ROLE_SMS) == true
+        } else {
+            Telephony.Sms.getDefaultSmsPackage(context) == context.packageName
+        }
+
+    fun buildRequestIntent(context: Context): Intent? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val rm = context.getSystemService(RoleManager::class.java)
+            rm?.createRequestRoleIntent(RoleManager.ROLE_SMS)
+        } else {
+            Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT)
+                .putExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, context.packageName)
+        }
+}
+
+class SmsDeliverReceiver : BroadcastReceiver() {
+    override fun onReceive(
+        context: Context,
+        intent: Intent,
+    ) {
+        if (intent.action != Telephony.Sms.Intents.SMS_DELIVER_ACTION) return
+        val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
+        val grouped = messages.groupBy { it.originatingAddress.orEmpty() }
+        grouped.forEach { (sender, parts) ->
+            val body = parts.joinToString("") { it.messageBody.orEmpty() }
+            val ts = parts.firstOrNull()?.timestampMillis ?: System.currentTimeMillis()
+            SmsIncomingBus.emitText(sender, body, ts)
+        }
+    }
+}
+
+class DataSmsReceiver : BroadcastReceiver() {
+    override fun onReceive(
+        context: Context,
+        intent: Intent,
+    ) {
+        if (intent.action != Telephony.Sms.Intents.DATA_SMS_RECEIVED_ACTION) return
+        val messages: Array<SmsMessage> = Telephony.Sms.Intents.getMessagesFromIntent(intent)
+        messages.forEach { msg ->
+            val data = msg.userData ?: return@forEach
+            val sender = msg.originatingAddress.orEmpty()
+            SmsIncomingBus.emitBinary(sender, data, msg.timestampMillis)
+        }
+    }
+}
+
+class WapPushDeliverReceiver : BroadcastReceiver() {
+    override fun onReceive(
+        context: Context,
+        intent: Intent,
+    ) {
+        if (intent.action != Telephony.Sms.Intents.WAP_PUSH_DELIVER_ACTION) return
+        val pdu = intent.getByteArrayExtra("data") ?: return
+        SmsIncomingBus.emitBinary("mms", pdu, System.currentTimeMillis())
+    }
+}
+
+class HeadlessSmsSendService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int,
+    ): Int {
+        stopSelf(startId)
+        return START_NOT_STICKY
+    }
+}
+
+class SmsComposeActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val launch = packageManager.getLaunchIntentForPackage(packageName)
+        if (launch != null) {
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            startActivity(launch)
+        }
+        finish()
+    }
+}

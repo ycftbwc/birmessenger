@@ -14,6 +14,9 @@ import com.birmessenger.protocol.deltachat.deltaChatProtocolModule
 import com.birmessenger.protocol.email.emailProtocolModule
 import com.birmessenger.protocol.irc.ircProtocolModule
 import com.birmessenger.protocol.matrix.matrixProtocolModule
+import com.birmessenger.protocol.mumble.mumbleProtocolModule
+import com.birmessenger.protocol.sip.sipProtocolModule
+import com.birmessenger.protocol.sms.smsProtocolModule
 import com.birmessenger.protocol.xmpp.xmppProtocolModule
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
@@ -41,6 +44,9 @@ class BirMessengerApplication : Application() {
                 ircProtocolModule,
                 deltaChatProtocolModule,
                 emailProtocolModule,
+                smsProtocolModule,
+                sipProtocolModule,
+                mumbleProtocolModule,
                 inboxFeatureModule,
                 contactsFeatureModule,
                 conversationFeatureModule,

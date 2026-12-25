@@ -28,6 +28,9 @@ angusMail = "2.0.5"
 pgpainless = "2.0.5"
 jsoup = "1.22.1"
 appauth = "0.11.1"
+linphoneSdk = "5.5.52"
+concentus = "1.0.2"
+mmslib = "1.0.1"
 junit = "4.13.2"
 turbine = "1.2.1"
 ktlintGradle = "15.0.1"
@@ -81,6 +84,9 @@ angus-mail = { module = "org.eclipse.angus:angus-mail", version.ref = "angusMail
 pgpainless-core = { module = "org.pgpainless:pgpainless-core", version.ref = "pgpainless" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 appauth = { module = "net.openid:appauth", version.ref = "appauth" }
+linphone-sdk = { module = "org.linphone.bundled:linphone-sdk-android", version.ref = "linphoneSdk" }
+concentus = { module = "io.github.jaredmdobson:concentus", version.ref = "concentus" }
+fossify-mmslib = { module = "com.github.FossifyOrg:mmslib", version.ref = "mmslib" }
 junit = { module = "junit:junit", version.ref = "junit" }
 turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
 

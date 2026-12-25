@@ -48,3 +48,11 @@
 -dontwarn org.graalvm.**
 -dontwarn javax.security.sasl.**
 -dontwarn org.slf4j.impl.StaticLoggerBinder
+
+# Linphone SIP SDK & Concentus Opus & Fossify mmslib
+-keep class org.linphone.** { *; }
+-dontwarn org.linphone.**
+-dontwarn io.github.jaredmdobson.concentus.**
+-dontwarn com.klinker.**
+-dontwarn com.android.mms.**
+-dontwarn org.fossify.**
