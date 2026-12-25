@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -120,6 +120,45 @@ jobs:
           name: birmessenger-release-apk-${{ steps.abi.outputs.mode }}
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      - name: Publish GitHub Release with APKs
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          ASSETS="$RUNNER_TEMP/release-assets"
+          rm -rf "$ASSETS"
+          mkdir -p "$ASSETS"
+          for abi in arm64-v8a armeabi-v7a x86_64 universal; do
+            src="app/build/outputs/apk/release/app-${abi}-release.apk"
+            test -f "$src"
+            cp "$src" "$ASSETS/birmessenger-${TAG}-${abi}-release.apk"
+          done
+          (cd "$ASSETS" && sha256sum birmessenger-*.apk > SHA256SUMS.txt)
+          python3 - "$TAG" "$ASSETS" <<'PY' > "$RUNNER_TEMP/release_notes.md"
+          import pathlib, sys
+          tag, assets = sys.argv[1], pathlib.Path(sys.argv[2])
+          print(f"# BirMessenger {tag}\n")
+          print("Download the APK matching your device architecture:\n")
+          hints = {
+              "arm64-v8a": "Recommended for most modern Android phones",
+              "armeabi-v7a": "32-bit ARM devices",
+              "x86_64": "Emulators / x86_64 devices (no prebuilt Delta Chat binary upstream in chatmail/core v2.73.0)",
+              "universal": "Works on all ABIs (larger download)",
+          }
+          for abi, hint in hints.items():
+              p = assets / f"birmessenger-{tag}-{abi}-release.apk"
+              mb = p.stat().st_size / 1048576
+              print(f"- `{p.name}` — **{mb:.2f} MB** ({p.stat().st_size} bytes): {hint}")
+          print("\nVerify integrity with `SHA256SUMS.txt`.")
+          PY
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSETS"/* --clobber
+          else
+            gh release create "$TAG" "$ASSETS"/* --title "BirMessenger $TAG" --notes-file "$RUNNER_TEMP/release_notes.md"
+          fi
 
       - name: Upload reports
         if: always()

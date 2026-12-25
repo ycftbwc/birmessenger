@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.birmessenger.core.designsystem.BirSpacing
 import com.birmessenger.core.designsystem.OfflineStatusBanner
@@ -69,7 +70,7 @@ fun ConversationScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(state.title) },
+                title = { Text(state.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
@@ -173,13 +174,13 @@ private fun ThreadFilterRow(
         FilterChip(
             selected = state.selectedThreadFilter == null,
             onClick = { onSelect(null) },
-            label = { Text("Unified") },
+            label = { Text("Unified", maxLines = 1, softWrap = false) },
         )
         state.threads.forEach { thread ->
             FilterChip(
                 selected = state.selectedThreadFilter == thread.id,
                 onClick = { onSelect(thread.id) },
-                label = { Text(thread.protocol.badgeCode) },
+                label = { Text(thread.protocol.badgeCode, maxLines = 1, softWrap = false) },
             )
         }
     }
@@ -200,13 +201,17 @@ private fun SendOverrideRow(
         horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Send via:", style = MaterialTheme.typography.labelSmall)
-        FilterChip(selected = state.overrideAddressId == null, onClick = { onSelect(null) }, label = { Text("Auto") })
+        Text("Send via:", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+        FilterChip(
+            selected = state.overrideAddressId == null,
+            onClick = { onSelect(null) },
+            label = { Text("Auto", maxLines = 1, softWrap = false) },
+        )
         state.addresses.sortedBy { it.priorityOrder ?: Int.MAX_VALUE }.forEach { addr ->
             FilterChip(
                 selected = state.overrideAddressId == addr.id,
                 onClick = { onSelect(addr.id) },
-                label = { Text(addr.protocol.badgeCode) },
+                label = { Text(addr.protocol.badgeCode, maxLines = 1, softWrap = false) },
             )
         }
     }

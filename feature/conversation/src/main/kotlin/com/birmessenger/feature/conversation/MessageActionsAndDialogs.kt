@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.birmessenger.core.designsystem.BirSpacing
 import com.birmessenger.core.designsystem.EncryptionBadge
@@ -68,6 +69,8 @@ internal fun MessageBubble(
                             text = message.senderDisplayName,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -108,6 +111,8 @@ internal fun MessageBubble(
                         Text(
                             text = "$emoji ${list.size}",
                             style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         )
                     }
@@ -117,6 +122,7 @@ internal fun MessageBubble(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MessageActionDialog(
     message: Message,
@@ -132,9 +138,12 @@ internal fun MessageActionDialog(
         title = { Text("Message actions") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+                    verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+                ) {
                     listOf("👍", "❤️", "😂", "😮", "😢", "🙏").forEach { emoji ->
-                        TextButton(onClick = { onReact(emoji) }) { Text(emoji) }
+                        TextButton(onClick = { onReact(emoji) }) { Text(emoji, maxLines = 1, softWrap = false) }
                     }
                 }
                 OutlinedButton(onClick = onReply, modifier = Modifier.fillMaxWidth()) { Text("Reply") }
@@ -149,6 +158,7 @@ internal fun MessageActionDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ConversationSettingsDialog(
     conversation: Conversation,
@@ -167,11 +177,30 @@ internal fun ConversationSettingsDialog(
                     Text(if (conversation.pinned) "Unpin conversation" else "Pin conversation")
                 }
                 Text("Mute notifications", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
-                    FilterChip(selected = false, onClick = { onSetMute(ONE_HOUR_MS) }, label = { Text("1h") })
-                    FilterChip(selected = false, onClick = { onSetMute(EIGHT_HOURS_MS) }, label = { Text("8h") })
-                    FilterChip(selected = false, onClick = { onSetMute(-1L) }, label = { Text("Always") })
-                    FilterChip(selected = false, onClick = { onSetMute(null) }, label = { Text("Off") })
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+                    verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+                ) {
+                    FilterChip(
+                        selected = false,
+                        onClick = { onSetMute(ONE_HOUR_MS) },
+                        label = { Text("1h", maxLines = 1, softWrap = false) },
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { onSetMute(EIGHT_HOURS_MS) },
+                        label = { Text("8h", maxLines = 1, softWrap = false) },
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { onSetMute(-1L) },
+                        label = { Text("Always", maxLines = 1, softWrap = false) },
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { onSetMute(null) },
+                        label = { Text("Off", maxLines = 1, softWrap = false) },
+                    )
                 }
                 OutlinedButton(onClick = onOpenExtensions, modifier = Modifier.fillMaxWidth()) {
                     Text("${conversation.protocol.badgeCode} protocol tools")

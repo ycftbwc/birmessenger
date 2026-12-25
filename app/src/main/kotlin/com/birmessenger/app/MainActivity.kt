@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,11 +58,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.core.content.IntentCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -257,11 +261,18 @@ private fun ShellTopBar(
         title = {
             val title = activeIdentity?.displayName ?: stringResource(R.string.app_name)
             Column {
-                Text(text = stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         },
@@ -457,7 +468,11 @@ private fun ShareTargetDialog(
                 } else {
                     conversations.take(MAX_SHARE_TARGETS).forEach { conv ->
                         TextButton(onClick = { onSelect(conv) }, modifier = Modifier.fillMaxWidth()) {
-                            Text("${conv.protocol.badgeCode} · ${conv.title}")
+                            Text(
+                                "${conv.protocol.badgeCode} · ${conv.title}",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -513,31 +528,63 @@ private fun ShellNavigationBar(
     selectedTab: ShellTab,
     onSelectTab: (ShellTab) -> Unit,
 ) {
-    NavigationBar {
-        NavigationBarItem(
-            selected = selectedTab == ShellTab.INBOX,
-            onClick = { onSelectTab(ShellTab.INBOX) },
-            icon = { Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null) },
-            label = { Text(stringResource(R.string.nav_inbox)) },
-        )
-        NavigationBarItem(
-            selected = selectedTab == ShellTab.PEOPLE,
-            onClick = { onSelectTab(ShellTab.PEOPLE) },
-            icon = { Icon(Icons.Outlined.PeopleOutline, contentDescription = null) },
-            label = { Text(stringResource(R.string.nav_people)) },
-        )
-        NavigationBarItem(
-            selected = selectedTab == ShellTab.CALLS,
-            onClick = { onSelectTab(ShellTab.CALLS) },
-            icon = { Icon(Icons.Outlined.Call, contentDescription = null) },
-            label = { Text(stringResource(R.string.nav_calls)) },
-        )
-        NavigationBarItem(
-            selected = selectedTab == ShellTab.SETTINGS,
-            onClick = { onSelectTab(ShellTab.SETTINGS) },
-            icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
-            label = { Text(stringResource(R.string.nav_settings)) },
-        )
+    val density = LocalDensity.current
+    val clampedDensity = Density(density.density, fontScale = density.fontScale.coerceAtMost(MAX_NAV_FONT_SCALE))
+    CompositionLocalProvider(LocalDensity provides clampedDensity) {
+        NavigationBar {
+            NavigationBarItem(
+                selected = selectedTab == ShellTab.INBOX,
+                onClick = { onSelectTab(ShellTab.INBOX) },
+                icon = { Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null) },
+                label = {
+                    Text(
+                        stringResource(R.string.nav_inbox),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
+            NavigationBarItem(
+                selected = selectedTab == ShellTab.PEOPLE,
+                onClick = { onSelectTab(ShellTab.PEOPLE) },
+                icon = { Icon(Icons.Outlined.PeopleOutline, contentDescription = null) },
+                label = {
+                    Text(
+                        stringResource(R.string.nav_people),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
+            NavigationBarItem(
+                selected = selectedTab == ShellTab.CALLS,
+                onClick = { onSelectTab(ShellTab.CALLS) },
+                icon = { Icon(Icons.Outlined.Call, contentDescription = null) },
+                label = {
+                    Text(
+                        stringResource(R.string.nav_calls),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
+            NavigationBarItem(
+                selected = selectedTab == ShellTab.SETTINGS,
+                onClick = { onSelectTab(ShellTab.SETTINGS) },
+                icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
+                label = {
+                    Text(
+                        stringResource(R.string.nav_settings),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
+        }
     }
 }
 
@@ -605,11 +652,26 @@ private fun SettingsTab(
             ) {
                 Text(stringResource(R.string.identities_title), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.identities_subtitle), style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+                    verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+                ) {
                     OutlinedButton(onClick = actions.onManageIdentities) {
-                        Text(stringResource(R.string.switch_identity))
+                        Text(
+                            stringResource(R.string.switch_identity),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    OutlinedButton(onClick = actions.onOpenAccounts) { Text("Accounts & Onboarding") }
+                    OutlinedButton(onClick = actions.onOpenAccounts) {
+                        Text(
+                            "Accounts & Onboarding",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -626,7 +688,11 @@ private fun SettingsTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Simulate Matrix offline", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Simulate Matrix offline",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f).padding(end = BirSpacing.Small),
+                    )
                     Switch(
                         checked = state.matrixSimulatedOffline,
                         onCheckedChange = { actions.onToggleMatrixOffline() },
@@ -648,9 +714,26 @@ private fun SettingsTab(
                     },
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
-                    Button(onClick = actions.onStartService) { Text(stringResource(R.string.start_service)) }
-                    OutlinedButton(onClick = actions.onStopService) { Text(stringResource(R.string.pause_service)) }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+                    verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+                ) {
+                    Button(onClick = actions.onStartService) {
+                        Text(
+                            stringResource(R.string.start_service),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    OutlinedButton(onClick = actions.onStopService) {
+                        Text(
+                            stringResource(R.string.pause_service),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -703,6 +786,7 @@ private fun SettingsTab(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppLockSettingsCard(
     state: AppShellUiState,
@@ -720,7 +804,11 @@ private fun AppLockSettingsCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(stringResource(R.string.app_lock_biometric), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    stringResource(R.string.app_lock_biometric),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f).padding(end = BirSpacing.Small),
+                )
                 Switch(checked = state.biometricLockEnabled, onCheckedChange = actions.onSetBiometric)
             }
             Row(
@@ -728,21 +816,25 @@ private fun AppLockSettingsCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(stringResource(R.string.app_lock_flag_secure), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    stringResource(R.string.app_lock_flag_secure),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f).padding(end = BirSpacing.Small),
+                )
                 Switch(checked = state.flagSecureEnabled, onCheckedChange = actions.onSetFlagSecure)
             }
-            Row(
+            OutlinedTextField(
+                value = pinDraft,
+                onValueChange = { pinDraft = it },
+                label = { Text(if (state.hasPin) "Change PIN" else "Set PIN (4+ digits)") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
             ) {
-                OutlinedTextField(
-                    value = pinDraft,
-                    onValueChange = { pinDraft = it },
-                    label = { Text(if (state.hasPin) "Change PIN" else "Set PIN (4+ digits)") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.weight(1f),
-                )
                 Button(
                     onClick = {
                         actions.onSetPin(pinDraft)
@@ -750,16 +842,19 @@ private fun AppLockSettingsCard(
                     },
                     enabled = pinDraft.length >= 4,
                 ) {
-                    Text("Save")
+                    Text("Save", maxLines = 1, softWrap = false)
                 }
                 if (state.hasPin) {
-                    TextButton(onClick = actions.onClearPin) { Text("Clear") }
+                    TextButton(onClick = actions.onClearPin) {
+                        Text("Clear", maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BackupSettingsCard(
     status: String?,
@@ -779,9 +874,16 @@ private fun BackupSettingsCard(
             status?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
-                Button(onClick = onExport) { Text(stringResource(R.string.backup_export)) }
-                OutlinedButton(onClick = onImport) { Text(stringResource(R.string.backup_restore)) }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+                verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+            ) {
+                Button(onClick = onExport) {
+                    Text(stringResource(R.string.backup_export), maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(onClick = onImport) {
+                    Text(stringResource(R.string.backup_restore), maxLines = 1, softWrap = false)
+                }
             }
         }
     }
@@ -868,7 +970,9 @@ private fun IdentitySheetContent(
             ListItem(
                 modifier = Modifier.clickable { onSelect(identity) },
                 leadingContent = { IdentityAvatar(identity.displayName, identity.colorSeed) },
-                headlineContent = { Text(identity.displayName) },
+                headlineContent = {
+                    Text(identity.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
                 supportingContent = { if (isActive) Text(stringResource(R.string.default_badge)) },
                 trailingContent = {
                     Row {
@@ -924,3 +1028,4 @@ private fun IdentityNameDialog(
 
 private const val SHARE_PREVIEW_LEN = 120
 private const val MAX_SHARE_TARGETS = 10
+private const val MAX_NAV_FONT_SCALE = 1.2f

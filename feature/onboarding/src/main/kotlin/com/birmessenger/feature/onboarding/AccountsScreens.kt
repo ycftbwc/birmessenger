@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -223,7 +224,7 @@ fun AccountsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Accounts") },
+                title = { Text("Accounts", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
@@ -263,14 +264,26 @@ fun AccountsScreen(
                         val connState = state.connectionStates[account.id] ?: account.state
                         Card(modifier = Modifier.fillMaxWidth()) {
                             ListItem(
-                                headlineContent = { Text(account.label, fontWeight = FontWeight.Medium) },
+                                headlineContent = {
+                                    Text(
+                                        account.label,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
                                 supportingContent = {
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         ProtocolBadge(account.protocol)
-                                        Text(connState.name, style = MaterialTheme.typography.labelSmall)
+                                        Text(
+                                            connState.name,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
                                     }
                                 },
                                 trailingContent = {
@@ -311,7 +324,13 @@ fun AddAccountScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(activePlugin?.let { "Add ${it.displayName}" } ?: "Choose Protocol") },
+                title = {
+                    Text(
+                        activePlugin?.let { "Add ${it.displayName}" } ?: "Choose Protocol",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = {
                     IconButton(
                         onClick = {
@@ -359,7 +378,13 @@ fun AddAccountScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 ProtocolBadge(plugin.type)
-                                Text(schema.title, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    schema.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
                             Text(schema.summary, style = MaterialTheme.typography.bodySmall)
                         }
@@ -396,6 +421,8 @@ fun AddAccountScreen(
                         Icon(Icons.Outlined.OpenInBrowser, contentDescription = null)
                         Text(
                             text = "Open Homeserver in Custom Tab",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(start = BirSpacing.Small),
                         )
                     }

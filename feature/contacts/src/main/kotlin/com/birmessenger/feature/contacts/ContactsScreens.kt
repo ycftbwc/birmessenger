@@ -11,6 +11,8 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -255,6 +258,7 @@ val contactsFeatureModule =
         viewModelOf(::PeopleViewModel)
     }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PeopleScreen(
     identityId: IdentityId,
@@ -294,7 +298,7 @@ fun PeopleScreen(
                 horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
             ) {
                 OutlinedButton(onClick = { showAddGroup = true }) {
-                    Text("+ Group")
+                    Text("+ Group", maxLines = 1, softWrap = false)
                 }
                 OutlinedButton(
                     onClick = {
@@ -310,7 +314,7 @@ fun PeopleScreen(
                 ) {
                     Icon(Icons.Outlined.Contacts, contentDescription = null)
                     Spacer(modifier = Modifier.width(BirSpacing.XSmall))
-                    Text("Import contacts")
+                    Text("Import contacts", maxLines = 1, softWrap = false)
                 }
                 state.groups.forEach { group ->
                     FilterChip(
@@ -318,7 +322,11 @@ fun PeopleScreen(
                         onClick = {},
                         label = {
                             val prio = group.defaultPriority.joinToString("→") { it.badgeCode }
-                            Text(if (prio.isEmpty()) group.name else "${group.name} ($prio)")
+                            Text(
+                                if (prio.isEmpty()) group.name else "${group.name} ($prio)",
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         },
                     )
                 }
@@ -346,8 +354,16 @@ fun PeopleScreen(
                             IdentityAvatar(person.displayName, person.displayName.hashCode())
                             Spacer(modifier = Modifier.width(BirSpacing.Medium))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(person.displayName, fontWeight = FontWeight.Medium)
-                                Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
+                                Text(
+                                    person.displayName,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+                                    verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+                                ) {
                                     addrs
                                         .sortedBy { it.priorityOrder ?: Int.MAX_VALUE }
                                         .take(5)
@@ -387,7 +403,7 @@ fun PeopleScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PersonDetailScreen(
     identityId: IdentityId,
@@ -409,7 +425,9 @@ fun PersonDetailScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(person?.displayName ?: "Contact") },
+                title = {
+                    Text(person?.displayName ?: "Contact", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
@@ -449,7 +467,10 @@ fun PersonDetailScreen(
 
             item {
                 Text("Fallback mode", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+                    verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+                ) {
                     FallbackMode.entries.forEach { mode ->
                         FilterChip(
                             selected = person.fallbackMode == mode,
@@ -461,6 +482,8 @@ fun PersonDetailScreen(
                                         FallbackMode.SUGGEST -> "Suggest"
                                         FallbackMode.DISABLED -> "Disabled"
                                     },
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             },
                         )
@@ -491,8 +514,16 @@ fun PersonDetailScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Protocol priority (top = default)", style = MaterialTheme.typography.titleSmall)
-                    TextButton(onClick = { showAddAddress = true }) { Text("+ Add") }
+                    Text(
+                        "Protocol priority (top = default)",
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { showAddAddress = true }) {
+                        Text("+ Add", maxLines = 1, softWrap = false)
+                    }
                 }
             }
 
@@ -565,30 +596,41 @@ private fun PriorityAddressCard(
                     }
                 },
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(BirSpacing.Medium),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Outlined.DragHandle, contentDescription = "Drag to reorder")
-            Spacer(modifier = Modifier.width(BirSpacing.XSmall))
-            Text("#${index + 1}", fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.width(BirSpacing.Small))
-            ProtocolBadge(addr.protocol)
-            Spacer(modifier = Modifier.width(BirSpacing.Small))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(addr.nativeAddress, style = MaterialTheme.typography.bodyMedium)
+        Column(modifier = Modifier.fillMaxWidth().padding(BirSpacing.Medium)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.DragHandle, contentDescription = "Drag to reorder")
+                Spacer(modifier = Modifier.width(BirSpacing.XSmall))
+                Text("#${index + 1}", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                Spacer(modifier = Modifier.width(BirSpacing.Small))
+                ProtocolBadge(addr.protocol)
+                Spacer(modifier = Modifier.width(BirSpacing.Small))
+                Text(
+                    addr.nativeAddress,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
             }
-            IconButton(onClick = { onMove(index - 1) }, enabled = index > 0) {
-                Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move up")
-            }
-            IconButton(onClick = { onMove(index + 1) }, enabled = index < total - 1) {
-                Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move down")
-            }
-            IconButton(onClick = onSplit, enabled = total > 1) {
-                Icon(Icons.Outlined.CallSplit, contentDescription = "Split to new person")
-            }
-            IconButton(onClick = onRemove) {
-                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove address")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                IconButton(onClick = { onMove(index - 1) }, enabled = index > 0) {
+                    Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move up")
+                }
+                IconButton(onClick = { onMove(index + 1) }, enabled = index < total - 1) {
+                    Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move down")
+                }
+                IconButton(onClick = onSplit, enabled = total > 1) {
+                    Icon(Icons.Outlined.CallSplit, contentDescription = "Split to new person")
+                }
+                IconButton(onClick = onRemove) {
+                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove address")
+                }
             }
         }
     }

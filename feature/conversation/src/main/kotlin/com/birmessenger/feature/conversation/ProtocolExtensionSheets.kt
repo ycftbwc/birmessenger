@@ -2,7 +2,8 @@ package com.birmessenger.feature.conversation
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import com.birmessenger.core.designsystem.BirSpacing
 import com.birmessenger.core.model.ProtocolType
 
@@ -58,15 +60,23 @@ internal fun ProtocolExtensionDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SmsExtensionTools(
     onAction: (String, Map<String, String>) -> Unit,
     onScheduleSms: (String, Long) -> Unit,
 ) {
     var scheduledText by remember { mutableStateOf("") }
-    Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
-        OutlinedButton(onClick = { onAction("set_format", mapOf("format" to "SMSECURE_V3")) }) { Text("SMSecure v3") }
-        OutlinedButton(onClick = { onAction("set_format", mapOf("format" to "DEKUSMS")) }) { Text("DekuSMS") }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+        verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+    ) {
+        OutlinedButton(onClick = { onAction("set_format", mapOf("format" to "SMSECURE_V3")) }) {
+            CompactLabel("SMSecure v3")
+        }
+        OutlinedButton(onClick = { onAction("set_format", mapOf("format" to "DEKUSMS")) }) {
+            CompactLabel("DekuSMS")
+        }
     }
     OutlinedButton(onClick = { onAction("initiate_key_exchange", emptyMap()) }, modifier = Modifier.fillMaxWidth()) {
         Text("Initiate Signal Key Exchange")
@@ -95,6 +105,7 @@ private fun SmsExtensionTools(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EmailExtensionTools(onAction: (String, Map<String, String>) -> Unit) {
     var lookupEmail by remember { mutableStateOf("") }
@@ -114,12 +125,20 @@ private fun EmailExtensionTools(onAction: (String, Map<String, String>) -> Unit)
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
-        OutlinedButton(onClick = { onAction("wkd_lookup", mapOf("email" to lookupEmail)) }) { Text("WKD Lookup") }
-        OutlinedButton(onClick = { onAction("hkp_lookup", mapOf("email" to lookupEmail)) }) { Text("HKP Lookup") }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+        verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+    ) {
+        OutlinedButton(onClick = { onAction("wkd_lookup", mapOf("email" to lookupEmail)) }) {
+            CompactLabel("WKD Lookup")
+        }
+        OutlinedButton(onClick = { onAction("hkp_lookup", mapOf("email" to lookupEmail)) }) {
+            CompactLabel("HKP Lookup")
+        }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IrcExtensionTools(onAction: (String, Map<String, String>) -> Unit) {
     var nickPrefix by remember { mutableStateOf("") }
@@ -143,9 +162,16 @@ private fun IrcExtensionTools(onAction: (String, Map<String, String>) -> Unit) {
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
-        OutlinedButton(onClick = { onAction("complete_nick", mapOf("prefix" to nickPrefix)) }) { Text("Complete") }
-        OutlinedButton(onClick = { onAction("whois", mapOf("nick" to nickPrefix)) }) { Text("WHOIS") }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+        verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+    ) {
+        OutlinedButton(onClick = { onAction("complete_nick", mapOf("prefix" to nickPrefix)) }) {
+            CompactLabel("Complete")
+        }
+        OutlinedButton(onClick = { onAction("whois", mapOf("nick" to nickPrefix)) }) {
+            CompactLabel("WHOIS")
+        }
     }
     OutlinedTextField(
         value = topic,
@@ -162,6 +188,7 @@ private fun IrcExtensionTools(onAction: (String, Map<String, String>) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MatrixExtensionTools(onAction: (String, Map<String, String>) -> Unit) {
     var recoveryKey by remember { mutableStateOf("") }
@@ -186,10 +213,13 @@ private fun MatrixExtensionTools(onAction: (String, Map<String, String>) -> Unit
     ) {
         Text("Restore Key Backup")
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
-        OutlinedButton(onClick = { onAction("start_sas_verification", emptyMap()) }) { Text("SAS Verify") }
-        OutlinedButton(onClick = { onAction("get_sas_emojis", emptyMap()) }) { Text("Show Emoji") }
-        OutlinedButton(onClick = { onAction("approve_sas", emptyMap()) }) { Text("Approve") }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+        verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+    ) {
+        OutlinedButton(onClick = { onAction("start_sas_verification", emptyMap()) }) { CompactLabel("SAS Verify") }
+        OutlinedButton(onClick = { onAction("get_sas_emojis", emptyMap()) }) { CompactLabel("Show Emoji") }
+        OutlinedButton(onClick = { onAction("approve_sas", emptyMap()) }) { CompactLabel("Approve") }
     }
     OutlinedButton(onClick = { onAction("list_spaces", emptyMap()) }, modifier = Modifier.fillMaxWidth()) {
         Text("List Spaces")
@@ -216,6 +246,7 @@ private fun MatrixExtensionTools(onAction: (String, Map<String, String>) -> Unit
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun XmppExtensionTools(onAction: (String, Map<String, String>) -> Unit) {
     var mucRoom by remember { mutableStateOf("") }
@@ -232,12 +263,16 @@ private fun XmppExtensionTools(onAction: (String, Map<String, String>) -> Unit) 
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
-        OutlinedButton(onClick = { onAction("join_muc", mapOf("room" to mucRoom)) }) { Text("Join MUC") }
-        OutlinedButton(onClick = { onAction("leave_muc", mapOf("room" to mucRoom)) }) { Text("Leave") }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+        verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+    ) {
+        OutlinedButton(onClick = { onAction("join_muc", mapOf("room" to mucRoom)) }) { CompactLabel("Join MUC") }
+        OutlinedButton(onClick = { onAction("leave_muc", mapOf("room" to mucRoom)) }) { CompactLabel("Leave") }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DeltaChatExtensionTools(onAction: (String, Map<String, String>) -> Unit) {
     var groupName by remember { mutableStateOf("") }
@@ -265,33 +300,48 @@ private fun DeltaChatExtensionTools(onAction: (String, Map<String, String>) -> U
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+        verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+    ) {
         OutlinedButton(onClick = { onAction("create_verified_group", mapOf("name" to groupName)) }) {
-            Text("Verified Grp")
+            CompactLabel("Verified Grp")
         }
-        OutlinedButton(onClick = { onAction("create_broadcast", emptyMap()) }) { Text("Broadcast") }
+        OutlinedButton(onClick = { onAction("create_broadcast", emptyMap()) }) { CompactLabel("Broadcast") }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+        verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+    ) {
         OutlinedButton(onClick = { onAction("set_disappearing_timer", mapOf("seconds" to "3600")) }) {
-            Text("Disapp 1h")
+            CompactLabel("Disapp 1h")
         }
-        OutlinedButton(onClick = { onAction("set_disappearing_timer", mapOf("seconds" to "0")) }) { Text("Off") }
+        OutlinedButton(onClick = { onAction("set_disappearing_timer", mapOf("seconds" to "0")) }) {
+            CompactLabel("Off")
+        }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MumbleExtensionTools(onAction: (String, Map<String, String>) -> Unit) {
     var posX by remember { mutableFloatStateOf(0f) }
     var channelId by remember { mutableStateOf("0") }
-    Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
-        OutlinedButton(onClick = { onAction("set_voice_mode", mapOf("mode" to "PTT")) }) { Text("PTT") }
-        OutlinedButton(onClick = { onAction("set_voice_mode", mapOf("mode" to "VAD")) }) { Text("VAD") }
-        OutlinedButton(onClick = { onAction("set_muted", mapOf("enabled" to "true")) }) { Text("Mute") }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+        verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+    ) {
+        OutlinedButton(onClick = { onAction("set_voice_mode", mapOf("mode" to "PTT")) }) { CompactLabel("PTT") }
+        OutlinedButton(onClick = { onAction("set_voice_mode", mapOf("mode" to "VAD")) }) { CompactLabel("VAD") }
+        OutlinedButton(onClick = { onAction("set_muted", mapOf("enabled" to "true")) }) { CompactLabel("Mute") }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
-        OutlinedButton(onClick = { onAction("ptt_pressed", mapOf("pressed" to "true")) }) { Text("PTT ON") }
-        OutlinedButton(onClick = { onAction("ptt_pressed", mapOf("pressed" to "false")) }) { Text("PTT OFF") }
-        OutlinedButton(onClick = { onAction("set_deafened", mapOf("enabled" to "true")) }) { Text("Deafen") }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+        verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+    ) {
+        OutlinedButton(onClick = { onAction("ptt_pressed", mapOf("pressed" to "true")) }) { CompactLabel("PTT ON") }
+        OutlinedButton(onClick = { onAction("ptt_pressed", mapOf("pressed" to "false")) }) { CompactLabel("PTT OFF") }
+        OutlinedButton(onClick = { onAction("set_deafened", mapOf("enabled" to "true")) }) { CompactLabel("Deafen") }
     }
     OutlinedTextField(
         value = channelId,
@@ -315,19 +365,33 @@ private fun MumbleExtensionTools(onAction: (String, Map<String, String>) -> Unit
         },
         valueRange = -1f..1f,
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
-        OutlinedButton(onClick = { onAction("get_state_summary", emptyMap()) }) { Text("Channels") }
-        OutlinedButton(onClick = { onAction("export_cert_p12", emptyMap()) }) { Text("Client Cert") }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+        verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+    ) {
+        OutlinedButton(onClick = { onAction("get_state_summary", emptyMap()) }) { CompactLabel("Channels") }
+        OutlinedButton(onClick = { onAction("export_cert_p12", emptyMap()) }) { CompactLabel("Client Cert") }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SipExtensionTools(onAction: (String, Map<String, String>) -> Unit) {
     OutlinedButton(onClick = { onAction("call_history", emptyMap()) }, modifier = Modifier.fillMaxWidth()) {
         Text("SIP Call Logs")
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
-        OutlinedButton(onClick = { onAction("verify_sas", mapOf("verified" to "true")) }) { Text("Verify SAS") }
-        OutlinedButton(onClick = { onAction("hangup", emptyMap()) }) { Text("Hang Up") }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+        verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+    ) {
+        OutlinedButton(onClick = { onAction("verify_sas", mapOf("verified" to "true")) }) {
+            CompactLabel("Verify SAS")
+        }
+        OutlinedButton(onClick = { onAction("hangup", emptyMap()) }) { CompactLabel("Hang Up") }
     }
+}
+
+@Composable
+private fun CompactLabel(text: String) {
+    Text(text, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
 }

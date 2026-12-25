@@ -10,6 +10,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -79,7 +82,13 @@ internal fun ConversationComposer(
             InputChip(
                 selected = true,
                 onClick = { onAttach(null) },
-                label = { Text("${attach.fileName} (${attach.mimeType})") },
+                label = {
+                    Text(
+                        "${attach.fileName} (${attach.mimeType})",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 trailingIcon = { Icon(Icons.Outlined.Close, contentDescription = "Remove attachment") },
             )
         }
@@ -192,7 +201,13 @@ private fun ComposerInputRow(
         OutlinedTextField(
             value = text,
             onValueChange = onTextChange,
-            placeholder = { Text(if (isRecording) "Recording voice note..." else "Message") },
+            placeholder = {
+                Text(
+                    if (isRecording) "Recording voice note..." else "Message",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
             modifier = Modifier.weight(1f),
             maxLines = 4,
         )
@@ -210,6 +225,7 @@ private data class EmailFieldsState(
     val pgpMode: String,
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EmailComposerFields(
     fields: EmailFieldsState,
@@ -239,12 +255,15 @@ private fun EmailComposerFields(
                 modifier = Modifier.weight(1f),
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+            verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+        ) {
             listOf("PGP_MIME", "INLINE", "NONE").forEach { mode ->
                 FilterChip(
                     selected = fields.pgpMode == mode,
                     onClick = { onChange(fields.copy(pgpMode = mode)) },
-                    label = { Text(mode) },
+                    label = { Text(mode, maxLines = 1, softWrap = false) },
                 )
             }
         }
@@ -273,8 +292,20 @@ private fun SmsStatusAndCounter(
         modifier = Modifier.fillMaxWidth().padding(horizontal = BirSpacing.Small),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(warning, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-        Text("${text.length} chars · $segs seg", style = MaterialTheme.typography.labelSmall)
+        Text(
+            warning,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.secondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = BirSpacing.Small),
+        )
+        Text(
+            "${text.length} chars · $segs seg",
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
@@ -292,7 +323,13 @@ private fun ComposerBanner(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, contentDescription = "Cancel") }
         }
     }

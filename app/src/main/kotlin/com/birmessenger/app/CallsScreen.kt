@@ -2,6 +2,8 @@ package com.birmessenger.app
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import com.birmessenger.core.designsystem.BirSpacing
 import com.birmessenger.core.designsystem.EmptyStateCard
 import com.birmessenger.core.designsystem.EncryptionBadge
@@ -47,6 +50,7 @@ import com.birmessenger.core.model.CallRecord
 import com.birmessenger.core.model.ProtocolType
 import com.birmessenger.core.protocol.ActiveCallState
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CallsScreen(
     activeCall: ActiveCallState?,
@@ -91,12 +95,15 @@ internal fun CallsScreen(
                             style = MaterialTheme.typography.bodySmall,
                         )
                     } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+                            verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+                        ) {
                             callableAccounts.forEach { acc ->
                                 FilterChip(
                                     selected = selectedAccount?.id == acc.id,
                                     onClick = { selectedAccount = acc },
-                                    label = { Text(acc.protocol.badgeCode) },
+                                    label = { Text(acc.protocol.badgeCode, maxLines = 1, softWrap = false) },
                                 )
                             }
                         }
@@ -107,20 +114,23 @@ internal fun CallsScreen(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+                            verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+                        ) {
                             Button(
                                 onClick = { selectedAccount?.let { onPlaceCall(it, targetUri.trim(), false) } },
                                 enabled = selectedAccount != null && targetUri.isNotBlank(),
                             ) {
                                 Icon(Icons.Outlined.Call, contentDescription = null)
-                                Text(" Audio")
+                                Text(" Audio", maxLines = 1, softWrap = false)
                             }
                             OutlinedButton(
                                 onClick = { selectedAccount?.let { onPlaceCall(it, targetUri.trim(), true) } },
                                 enabled = selectedAccount != null && targetUri.isNotBlank(),
                             ) {
                                 Icon(Icons.Outlined.Videocam, contentDescription = null)
-                                Text(" Video")
+                                Text(" Video", maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -142,7 +152,7 @@ internal fun CallsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
                                 ProtocolBadge(rec.protocol)
                                 EncryptionBadge(rec.securityLevel)
@@ -151,6 +161,8 @@ internal fun CallsScreen(
                             Text(
                                 "${rec.direction.name.lowercase()} · $kind · ${rec.state}",
                                 style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         val matching = callableAccounts.firstOrNull { it.protocol == rec.protocol }
@@ -183,6 +195,7 @@ internal fun CallsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ActiveCallCard(
     call: ActiveCallState,
@@ -202,7 +215,14 @@ private fun ActiveCallCard(
                 horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
             ) {
                 ProtocolBadge(call.protocol)
-                Text(call.peerLabel, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    call.peerLabel,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
             }
             Text("Status: ${call.status}", style = MaterialTheme.typography.bodySmall)
             call.zrtpSasToken?.let { sas ->
@@ -211,13 +231,19 @@ private fun ActiveCallCard(
                     horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
                 ) {
                     Icon(Icons.Outlined.VerifiedUser, contentDescription = "ZRTP SAS")
-                    Text("SAS: $sas ${if (call.sasVerified) "(Verified)" else "(Unverified)"}")
+                    Text(
+                        "SAS: $sas ${if (call.sasVerified) "(Verified)" else "(Unverified)"}",
+                        modifier = Modifier.weight(1f),
+                    )
                     TextButton(onClick = { onCallControl("verify_sas", mapOf("verified" to "true")) }) {
-                        Text("Match")
+                        Text("Match", maxLines = 1, softWrap = false)
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+                verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+            ) {
                 IconButton(onClick = { onCallControl("mute", mapOf("enabled" to (!call.isMuted).toString())) }) {
                     Icon(Icons.Outlined.MicOff, contentDescription = "Toggle mute")
                 }
@@ -241,19 +267,22 @@ private fun ActiveCallCard(
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+                verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+            ) {
                 if (call.isIncoming && call.status == "RINGING") {
-                    Button(onClick = onAnswer) { Text("Answer") }
+                    Button(onClick = onAnswer) { Text("Answer", maxLines = 1, softWrap = false) }
                 }
                 if (call.protocol == ProtocolType.SIP) {
-                    OutlinedButton(onClick = onOpenTransfer) { Text("Transfer") }
+                    OutlinedButton(onClick = onOpenTransfer) { Text("Transfer", maxLines = 1, softWrap = false) }
                 }
                 Button(
                     onClick = onHangup,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 ) {
                     Icon(Icons.Outlined.CallEnd, contentDescription = "Hang up")
-                    Text(" End")
+                    Text(" End", maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -274,7 +303,12 @@ private fun DtmfDialpadDialog(
                 rows.forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
                         row.forEach { d ->
-                            OutlinedButton(onClick = { onDigit(d) }) { Text(d) }
+                            OutlinedButton(
+                                onClick = { onDigit(d) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(d, maxLines = 1, softWrap = false)
+                            }
                         }
                     }
                 }

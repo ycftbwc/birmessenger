@@ -31,14 +31,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.birmessenger.core.model.ProtocolType
@@ -92,12 +95,18 @@ fun IdentityAvatar(
                 .semantics { contentDescription = "Identity $displayName" },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = initials,
-            color = Color.White,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-        )
+        val density = LocalDensity.current
+        val clampedDensity = Density(density.density, fontScale = density.fontScale.coerceAtMost(MAX_AVATAR_FONT_SCALE))
+        CompositionLocalProvider(LocalDensity provides clampedDensity) {
+            Text(
+                text = initials,
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 
@@ -117,6 +126,8 @@ fun ProtocolBadge(
             color = accent,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
@@ -169,6 +180,7 @@ fun OfflineStatusBanner(
                 text = text,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.weight(1f),
             )
         }
     }
@@ -271,3 +283,5 @@ fun SkeletonConversationList(
         }
     }
 }
+
+private const val MAX_AVATAR_FONT_SCALE = 1.2f

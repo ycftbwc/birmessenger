@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -198,7 +200,7 @@ val inboxFeatureModule =
         viewModelOf(::InboxViewModel)
     }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun InboxScreen(
     identityId: IdentityId,
@@ -216,7 +218,13 @@ fun InboxScreen(
         OutlinedTextField(
             value = state.filter.query,
             onValueChange = viewModel::updateQuery,
-            placeholder = { Text("Search people, channels, or messages") },
+            placeholder = {
+                Text(
+                    "Search people, channels, or messages",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
             leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
             singleLine = true,
             modifier =
@@ -239,12 +247,25 @@ fun InboxScreen(
                     title = "No conversations match",
                     body = "Load the local M2 sandbox to explore unified person timelines and downgrade guards.",
                     action = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+                            verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+                        ) {
                             OutlinedButton(onClick = onAddAccount) {
-                                Text("Add account")
+                                Text(
+                                    "Add account",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                             OutlinedButton(onClick = onLoadDemoSandbox) {
-                                Text("Load demo sandbox")
+                                Text(
+                                    "Load demo sandbox",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     },
@@ -347,25 +368,26 @@ private fun FilterChipRow(
         FilterChip(
             selected = filter.unreadOnly,
             onClick = onToggleUnread,
-            label = { Text("Unread") },
+            label = { Text("Unread", maxLines = 1, softWrap = false) },
         )
         groups.forEach { group ->
             FilterChip(
                 selected = filter.groupId == group.id,
                 onClick = { onToggleGroup(group.id) },
-                label = { Text(group.name) },
+                label = { Text(group.name, maxLines = 1, softWrap = false) },
             )
         }
         ProtocolType.entries.forEach { protocol ->
             FilterChip(
                 selected = filter.protocol == protocol,
                 onClick = { onToggleProtocol(protocol) },
-                label = { Text(protocol.badgeCode) },
+                label = { Text(protocol.badgeCode, maxLines = 1, softWrap = false) },
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InboxRow(
     entry: InboxEntry,
@@ -440,13 +462,16 @@ private fun InboxRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+                verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+            ) {
                 protocols.take(4).forEach { ProtocolBadge(it) }
             }
         }
         Column(horizontalAlignment = Alignment.End) {
             if (entry.totalUnread > 0) {
-                Badge { Text(entry.totalUnread.toString()) }
+                Badge { Text(entry.totalUnread.toString(), maxLines = 1, softWrap = false) }
             }
             when (entry) {
                 is InboxEntry.UnknownDirect -> {
@@ -487,6 +512,8 @@ private fun LinkUnknownSheet(
                 text = "Organize ${unknown.conversation.title}",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             OutlinedButton(onClick = { showCreateDialog = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Create new person")
@@ -504,7 +531,7 @@ private fun LinkUnknownSheet(
                         horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
                     ) {
                         IdentityAvatar(person.displayName, person.displayName.hashCode(), size = 32.dp)
-                        Text(person.displayName)
+                        Text(person.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
