@@ -55,7 +55,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -229,13 +228,16 @@ class PeopleViewModel(
                         if (!name.isNullOrEmpty()) names += name
                     }
                 }
-            val existing = uiState.value.people.map { it.displayName.lowercase() }.toSet()
+            val existing =
+                uiState.value.people
+                    .map { it.displayName.lowercase() }
+                    .toSet()
             names
                 .distinct()
                 .filter { it.lowercase() !in existing }
                 .forEach {
-                peopleRepository.createPerson(id, it, notes = "Imported locally from Android Contacts")
-            }
+                    peopleRepository.createPerson(id, it, notes = "Imported locally from Android Contacts")
+                }
         }
     }
 

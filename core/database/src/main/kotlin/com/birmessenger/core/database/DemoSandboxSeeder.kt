@@ -47,15 +47,17 @@ class DemoSandboxSeeder(
             val (alice, bob) = seedPeople(identityId, pfx, grpClose, grpWork, now)
             seedAddresses(alice.id, bob.id, accMatrix, accEmail, accSms, accIrc, pfx)
             seedConversationsAndMessages(
-                identityId = identityId,
-                aliceId = alice.id,
-                bobId = bob.id,
-                accMatrix = accMatrix,
-                accXmpp = accXmpp,
-                accEmail = accEmail,
-                accIrc = accIrc,
-                pfx = pfx,
-                now = now,
+                SeedContext(
+                    identityId = identityId,
+                    aliceId = alice.id,
+                    bobId = bob.id,
+                    accMatrix = accMatrix,
+                    accXmpp = accXmpp,
+                    accEmail = accEmail,
+                    accIrc = accIrc,
+                    pfx = pfx,
+                    now = now,
+                ),
             )
         }
     }
@@ -233,17 +235,20 @@ class DemoSandboxSeeder(
         addresses.forEach { database.personDao().upsertAddress(it.toEntity()) }
     }
 
-    private suspend fun seedConversationsAndMessages(
-        identityId: IdentityId,
-        aliceId: PersonId,
-        bobId: PersonId,
-        accMatrix: AccountId,
-        accXmpp: AccountId,
-        accEmail: AccountId,
-        accIrc: AccountId,
-        pfx: String,
-        now: Long,
-    ) {
+    private data class SeedContext(
+        val identityId: IdentityId,
+        val aliceId: PersonId,
+        val bobId: PersonId,
+        val accMatrix: AccountId,
+        val accXmpp: AccountId,
+        val accEmail: AccountId,
+        val accIrc: AccountId,
+        val pfx: String,
+        val now: Long,
+    )
+
+    private suspend fun seedConversationsAndMessages(ctx: SeedContext) {
+        val (identityId, aliceId, bobId, accMatrix, accXmpp, accEmail, accIrc, pfx, now) = ctx
         val convAliceMx =
             Conversation(
                 id = ConversationId("demo-c-a-mx-$pfx"),

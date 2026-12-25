@@ -32,6 +32,17 @@ ksp {
     arg("room.generateKotlin", "true")
 }
 
+// Serialize Room schema export across variants so parallel builds never truncate 1.json.
+tasks.matching { it.name == "kspReleaseKotlin" }.configureEach {
+    mustRunAfter(tasks.matching { it.name == "kspDebugKotlin" })
+}
+tasks.matching { it.name == "kspDebugUnitTestKotlin" }.configureEach {
+    mustRunAfter(tasks.matching { it.name == "kspDebugKotlin" })
+}
+tasks.matching { it.name == "kspReleaseUnitTestKotlin" }.configureEach {
+    mustRunAfter(tasks.matching { it.name == "kspReleaseKotlin" })
+}
+
 dependencies {
     api(projects.core.model)
     api(projects.core.common)
