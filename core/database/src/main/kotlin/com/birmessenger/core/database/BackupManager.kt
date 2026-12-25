@@ -3,12 +3,15 @@ package com.birmessenger.core.database
 import androidx.room.withTransaction
 import com.birmessenger.core.common.AppClock
 import com.birmessenger.core.model.Account
+import com.birmessenger.core.model.Attachment
+import com.birmessenger.core.model.CallRecord
 import com.birmessenger.core.model.Conversation
 import com.birmessenger.core.model.Group
 import com.birmessenger.core.model.Identity
 import com.birmessenger.core.model.Message
 import com.birmessenger.core.model.Person
 import com.birmessenger.core.model.PersonAddress
+import com.birmessenger.core.model.Reaction
 import com.birmessenger.core.security.Argon2Config
 import com.birmessenger.core.security.BackupCrypto
 import kotlinx.serialization.Serializable
@@ -26,6 +29,9 @@ data class BackupPayload(
     val addresses: List<PersonAddress> = emptyList(),
     val conversations: List<Conversation> = emptyList(),
     val messages: List<Message> = emptyList(),
+    val attachments: List<Attachment> = emptyList(),
+    val reactions: List<Reaction> = emptyList(),
+    val callRecords: List<CallRecord> = emptyList(),
 )
 
 data class BackupSummary(
@@ -60,6 +66,9 @@ class BackupManager(
                     addresses = database.personDao().listAllAddresses().map { it.toDomain() },
                     conversations = database.conversationDao().listAll().map { it.toDomain() },
                     messages = database.messageDao().listAll().map { it.toDomain() },
+                    attachments = database.attachmentDao().listAll().map { it.toDomain() },
+                    reactions = database.reactionDao().listAll().map { it.toDomain() },
+                    callRecords = database.callRecordDao().listAll().map { it.toDomain() },
                 )
             }
         val plaintext = json.encodeToString(payload).toByteArray(Charsets.UTF_8)
@@ -80,6 +89,9 @@ class BackupManager(
             payload.addresses.forEach { database.personDao().upsertAddress(it.toEntity()) }
             payload.conversations.forEach { database.conversationDao().upsert(it.toEntity()) }
             payload.messages.forEach { database.messageDao().upsert(it.toEntity()) }
+            payload.attachments.forEach { database.attachmentDao().upsert(it.toEntity()) }
+            payload.reactions.forEach { database.reactionDao().upsert(it.toEntity()) }
+            payload.callRecords.forEach { database.callRecordDao().upsert(it.toEntity()) }
         }
         return BackupSummary(
             identities = payload.identities.size,

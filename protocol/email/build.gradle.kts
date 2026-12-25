@@ -35,6 +35,8 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.angus.mail)
     implementation(libs.pgpainless.core)
+    implementation(libs.bouncycastle.prov)
+    implementation(libs.bouncycastle.pkix)
     implementation(libs.jsoup)
     implementation(libs.appauth)
     implementation(platform(libs.okhttp.bom))

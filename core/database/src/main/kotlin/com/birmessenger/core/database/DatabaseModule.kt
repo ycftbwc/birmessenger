@@ -15,10 +15,13 @@ val databaseModule =
         single { get<BirMessengerDatabase>().messageDao() }
         single { get<BirMessengerDatabase>().outboxDao() }
         single { get<BirMessengerDatabase>().callRecordDao() }
+        single { get<BirMessengerDatabase>().reactionDao() }
+        single { get<BirMessengerDatabase>().attachmentDao() }
         single { IdentityRepository(get(), get(), get()) }
         single { AccountRepository(get()) }
+        single { CallRecordRepository(get()) }
         single { PeopleRepository(get(), get(), get(), get(), get(), get()) }
-        single { ConversationRepository(get(), get(), get(), get(), get()) }
+        single { ConversationRepository(get(), get(), get(), get(), get(), get(), get()) }
         single { DemoSandboxSeeder(get(), get()) }
         single { BackupManager(get(), get()) }
     }

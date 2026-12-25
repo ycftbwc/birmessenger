@@ -5,6 +5,7 @@ import com.birmessenger.core.common.AppClock
 import com.birmessenger.core.common.IdGenerator
 import com.birmessenger.core.domain.FtsQuerySanitizer
 import com.birmessenger.core.model.AccountId
+import com.birmessenger.core.model.Attachment
 import com.birmessenger.core.model.Conversation
 import com.birmessenger.core.model.ConversationId
 import com.birmessenger.core.model.IdentityId
@@ -14,6 +15,7 @@ import com.birmessenger.core.model.MessageId
 import com.birmessenger.core.model.MessageStatus
 import com.birmessenger.core.model.PersonId
 import com.birmessenger.core.model.ProtocolType
+import com.birmessenger.core.model.Reaction
 import com.birmessenger.core.model.SecurityLevel
 import com.birmessenger.core.model.UnifiedTimelineItem
 import kotlinx.coroutines.flow.Flow
@@ -23,6 +25,8 @@ class ConversationRepository(
     private val database: BirMessengerDatabase,
     private val conversationDao: ConversationDao,
     private val messageDao: MessageDao,
+    private val reactionDao: ReactionDao,
+    private val attachmentDao: AttachmentDao,
     private val clock: AppClock,
     private val idGenerator: IdGenerator,
 ) {
@@ -58,6 +62,46 @@ class ConversationRepository(
         pinned: Boolean,
     ) {
         conversationDao.setPinned(conversationId.value, pinned)
+    }
+
+    suspend fun markConversationRead(conversationId: ConversationId) {
+        conversationDao.clearUnread(conversationId.value)
+    }
+
+    suspend fun setMutedUntil(
+        conversationId: ConversationId,
+        mutedUntilMs: Long?,
+    ) {
+        conversationDao.setMutedUntil(conversationId.value, mutedUntilMs)
+    }
+
+    suspend fun markMessageEdited(
+        messageId: MessageId,
+        newBodyText: String,
+    ) {
+        messageDao.updateBodyEdited(messageId.value, newBodyText)
+    }
+
+    suspend fun markMessageRetracted(messageId: MessageId) {
+        messageDao.markRetracted(messageId.value)
+    }
+
+    fun observeReactionsForConversation(conversationId: ConversationId): Flow<List<Reaction>> =
+        reactionDao.observeByConversation(conversationId.value).map { rows -> rows.map { it.toDomain() } }
+
+    suspend fun upsertReaction(reaction: Reaction) {
+        reactionDao.upsert(reaction.toEntity())
+    }
+
+    suspend fun removeReaction(reaction: Reaction) {
+        reactionDao.delete(reaction.messageId.value, reaction.senderAddress, reaction.emoji)
+    }
+
+    fun observeAttachmentsForConversation(conversationId: ConversationId): Flow<List<Attachment>> =
+        attachmentDao.observeByConversation(conversationId.value).map { rows -> rows.map { it.toDomain() } }
+
+    suspend fun saveAttachment(attachment: Attachment) {
+        attachmentDao.upsert(attachment.toEntity())
     }
 
     suspend fun recordOutgoingMessage(

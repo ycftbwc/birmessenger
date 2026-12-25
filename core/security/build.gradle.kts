@@ -29,6 +29,7 @@ kotlin {
 dependencies {
     api(projects.core.common)
     implementation(libs.bouncycastle.prov)
+    implementation(libs.bouncycastle.pkix)
     implementation(libs.androidx.core.ktx)
     api(platform(libs.koin.bom))
     api(libs.koin.core)

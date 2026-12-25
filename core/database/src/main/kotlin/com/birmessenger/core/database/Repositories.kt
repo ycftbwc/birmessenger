@@ -4,6 +4,7 @@ import com.birmessenger.core.common.AppClock
 import com.birmessenger.core.common.IdGenerator
 import com.birmessenger.core.model.Account
 import com.birmessenger.core.model.AccountId
+import com.birmessenger.core.model.CallRecord
 import com.birmessenger.core.model.Identity
 import com.birmessenger.core.model.IdentityId
 import kotlinx.coroutines.flow.Flow
@@ -101,5 +102,16 @@ class AccountRepository(
 
     suspend fun delete(accountId: AccountId) {
         accountDao.deleteById(accountId.value)
+    }
+}
+
+class CallRecordRepository(
+    private val callRecordDao: CallRecordDao,
+) {
+    fun observeByIdentity(identityId: IdentityId): Flow<List<CallRecord>> =
+        callRecordDao.observeByIdentity(identityId.value).map { rows -> rows.map { it.toDomain() } }
+
+    suspend fun upsert(record: CallRecord) {
+        callRecordDao.upsert(record.toEntity())
     }
 }

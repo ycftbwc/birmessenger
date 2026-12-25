@@ -31,6 +31,7 @@ dependencies {
     api(projects.core.protocolApi)
     api(projects.core.model)
     api(projects.core.common)
+    implementation(projects.core.security)
     implementation(libs.androidx.core.ktx)
     implementation(libs.concentus)
     implementation(libs.bouncycastle.prov)

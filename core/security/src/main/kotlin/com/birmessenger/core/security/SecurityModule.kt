@@ -9,4 +9,5 @@ val securityModule =
         single { DatabasePassphraseProvider(androidContext(), get()) }
         single { SecretVault(androidContext(), get()) }
         single { TlsPinStore() }
+        single { AppLockPreferences(androidContext()) }
     }

@@ -187,6 +187,15 @@ interface ConversationDao {
         pinned: Boolean,
     )
 
+    @Query("UPDATE conversations SET unreadCount = 0 WHERE id = :conversationId")
+    suspend fun clearUnread(conversationId: String)
+
+    @Query("UPDATE conversations SET mutedUntilMs = :mutedUntilMs WHERE id = :conversationId")
+    suspend fun setMutedUntil(
+        conversationId: String,
+        mutedUntilMs: Long?,
+    )
+
     @Query(
         "SELECT m.*, c.title AS conversationTitle, c.linkedPersonId AS linkedPersonId " +
             "FROM messages m INNER JOIN conversations c ON c.id = m.conversationId " +
@@ -216,6 +225,15 @@ interface MessageDao {
         status: String,
         errorCode: String? = null,
     )
+
+    @Query("UPDATE messages SET bodyText = :bodyText, isEdited = 1 WHERE id = :messageId")
+    suspend fun updateBodyEdited(
+        messageId: String,
+        bodyText: String,
+    )
+
+    @Query("UPDATE messages SET bodyText = '', isRetracted = 1 WHERE id = :messageId")
+    suspend fun markRetracted(messageId: String)
 
     @Query(
         "SELECT m.* FROM messages m " +
@@ -248,6 +266,49 @@ interface CallRecordDao {
     @Query("SELECT * FROM call_records WHERE identityId = :identityId ORDER BY startedAtMs DESC")
     fun observeByIdentity(identityId: String): Flow<List<CallRecordEntity>>
 
+    @Query("SELECT * FROM call_records ORDER BY startedAtMs DESC")
+    suspend fun listAll(): List<CallRecordEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: CallRecordEntity)
+}
+
+@Dao
+interface ReactionDao {
+    @Query(
+        "SELECT r.* FROM reactions r INNER JOIN messages m ON m.id = r.messageId " +
+            "WHERE m.conversationId = :conversationId ORDER BY r.timestampMs ASC",
+    )
+    fun observeByConversation(conversationId: String): Flow<List<ReactionEntity>>
+
+    @Query("SELECT * FROM reactions ORDER BY timestampMs ASC")
+    suspend fun listAll(): List<ReactionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: ReactionEntity)
+
+    @Query("DELETE FROM reactions WHERE messageId = :messageId AND senderAddress = :senderAddress AND emoji = :emoji")
+    suspend fun delete(
+        messageId: String,
+        senderAddress: String,
+        emoji: String,
+    )
+}
+
+@Dao
+interface AttachmentDao {
+    @Query("SELECT * FROM attachments WHERE messageId = :messageId")
+    fun observeByMessage(messageId: String): Flow<List<AttachmentEntity>>
+
+    @Query(
+        "SELECT a.* FROM attachments a INNER JOIN messages m ON m.id = a.messageId " +
+            "WHERE m.conversationId = :conversationId",
+    )
+    fun observeByConversation(conversationId: String): Flow<List<AttachmentEntity>>
+
+    @Query("SELECT * FROM attachments")
+    suspend fun listAll(): List<AttachmentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: AttachmentEntity)
 }

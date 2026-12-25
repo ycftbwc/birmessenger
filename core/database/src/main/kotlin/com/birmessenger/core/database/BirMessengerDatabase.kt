@@ -45,6 +45,10 @@ abstract class BirMessengerDatabase : RoomDatabase() {
 
     abstract fun callRecordDao(): CallRecordDao
 
+    abstract fun reactionDao(): ReactionDao
+
+    abstract fun attachmentDao(): AttachmentDao
+
     companion object {
         const val DATABASE_NAME = "birmessenger.db"
     }

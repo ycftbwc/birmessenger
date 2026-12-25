@@ -27,12 +27,20 @@ kotlin {
     }
 }
 
+configurations
+    .matching { !it.name.contains("lint", ignoreCase = true) }
+    .configureEach {
+        exclude(group = "com.google.protobuf", module = "protobuf-java")
+    }
+
 dependencies {
     api(projects.core.protocolApi)
     api(projects.core.model)
     api(projects.core.common)
+    implementation(projects.core.security)
     implementation(libs.androidx.core.ktx)
     implementation(libs.bouncycastle.prov)
+    implementation(libs.signal.protocol.java)
     implementation(libs.fossify.mmslib)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)

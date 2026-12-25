@@ -8,7 +8,7 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
 /**
- * Battery-friendly WorkManager safety net for OEM-restricted devices where persistent sockets pause.
+ * Battery-friendly WorkManager safety net for OEM-restricted devices and scheduled outbox flush.
  */
 class FallbackSyncWorker(
     appContext: Context,
@@ -20,6 +20,7 @@ class FallbackSyncWorker(
     override suspend fun doWork(): Result =
         runCatching {
             coordinator.start(ConnectTrigger.PERIODIC_SYNC)
+            coordinator.flushDueOutbox()
             Result.success()
         }.getOrElse {
             Result.retry()

@@ -93,6 +93,10 @@ data class SendRequest(
     val replyToNativeId: String? = null,
     val minimumSecurityLevel: SecurityLevel = SecurityLevel.PLAINTEXT,
     val extras: Map<String, String> = emptyMap(),
+    val attachmentLocalPath: String? = null,
+    val attachmentMimeType: String? = null,
+    val attachmentFileName: String? = null,
+    val attachmentDurationMs: Long? = null,
 )
 
 sealed interface SendResult {
@@ -150,11 +154,31 @@ sealed interface ProtocolAction {
         val newBodyText: String,
     ) : ProtocolAction
 
+    data class RegisterPush(
+        val endpoint: String,
+    ) : ProtocolAction
+
     data class Custom(
         val actionId: String,
         val params: Map<String, String>,
     ) : ProtocolAction
 }
+
+data class ActiveCallState(
+    val callId: String,
+    val accountId: AccountId,
+    val protocol: ProtocolType,
+    val peerLabel: String,
+    val isVideo: Boolean,
+    val isIncoming: Boolean,
+    val status: String,
+    val isMuted: Boolean = false,
+    val isSpeakerOn: Boolean = false,
+    val isHeld: Boolean = false,
+    val zrtpSasToken: String? = null,
+    val sasVerified: Boolean = false,
+    val startedAtMs: Long = 0L,
+)
 
 sealed interface ActionResult {
     data class Ok(

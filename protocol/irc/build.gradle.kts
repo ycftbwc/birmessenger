@@ -20,6 +20,8 @@ dependencies {
     api(projects.core.protocolApi)
     api(projects.core.model)
     api(projects.core.common)
+    implementation(libs.bouncycastle.prov)
+    implementation(libs.bouncycastle.pkix)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
     implementation(platform(libs.koin.bom))

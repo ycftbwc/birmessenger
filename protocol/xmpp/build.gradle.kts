@@ -49,7 +49,7 @@ dependencies {
     implementation(libs.smack.experimental)
     implementation(libs.smack.omemo)
     implementation(libs.smack.omemo.signal)
-    implementation("org.whispersystems:signal-protocol-java:2.8.1")
+    implementation(libs.signal.protocol.java)
     implementation(libs.stream.webrtc)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)

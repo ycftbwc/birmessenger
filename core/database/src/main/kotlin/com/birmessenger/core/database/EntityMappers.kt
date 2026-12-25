@@ -3,6 +3,9 @@ package com.birmessenger.core.database
 import com.birmessenger.core.model.Account
 import com.birmessenger.core.model.AccountId
 import com.birmessenger.core.model.AddressId
+import com.birmessenger.core.model.Attachment
+import com.birmessenger.core.model.AttachmentId
+import com.birmessenger.core.model.AttachmentKind
 import com.birmessenger.core.model.CallId
 import com.birmessenger.core.model.CallRecord
 import com.birmessenger.core.model.ConnectionState
@@ -22,6 +25,7 @@ import com.birmessenger.core.model.Person
 import com.birmessenger.core.model.PersonAddress
 import com.birmessenger.core.model.PersonId
 import com.birmessenger.core.model.ProtocolType
+import com.birmessenger.core.model.Reaction
 import com.birmessenger.core.model.SecurityLevel
 import com.birmessenger.core.model.UnifiedTimelineItem
 import com.birmessenger.core.model.VerificationState
@@ -259,6 +263,69 @@ fun CallRecordEntity.toDomain(): CallRecord =
         endedAtMs = endedAtMs,
         securityLevel = SecurityLevel.valueOf(securityLevel),
         sasFingerprint = sasFingerprint,
+    )
+
+fun CallRecord.toEntity(): CallRecordEntity =
+    CallRecordEntity(
+        id = id.value,
+        identityId = identityId.value,
+        accountId = accountId.value,
+        protocol = protocol.name,
+        conversationId = conversationId?.value,
+        linkedPersonId = linkedPersonId?.value,
+        direction = direction.name,
+        isVideo = isVideo,
+        state = state,
+        startedAtMs = startedAtMs,
+        endedAtMs = endedAtMs,
+        securityLevel = securityLevel.name,
+        sasFingerprint = sasFingerprint,
+    )
+
+fun ReactionEntity.toDomain(): Reaction =
+    Reaction(
+        messageId = MessageId(messageId),
+        senderAddress = senderAddress,
+        emoji = emoji,
+        timestampMs = timestampMs,
+    )
+
+fun Reaction.toEntity(): ReactionEntity =
+    ReactionEntity(
+        messageId = messageId.value,
+        senderAddress = senderAddress,
+        emoji = emoji,
+        timestampMs = timestampMs,
+    )
+
+fun AttachmentEntity.toDomain(): Attachment =
+    Attachment(
+        id = AttachmentId(id),
+        messageId = MessageId(messageId),
+        kind = AttachmentKind.valueOf(kind),
+        localUri = localUri,
+        remoteRefJson = remoteRefJson,
+        mimeType = mimeType,
+        fileName = fileName,
+        sizeBytes = sizeBytes,
+        durationMs = durationMs,
+        thumbnailUri = thumbnailUri,
+        encryptedMetaJson = encryptedMetaJson,
+    )
+
+fun Attachment.toEntity(): AttachmentEntity =
+    AttachmentEntity(
+        id = id.value,
+        messageId = messageId.value,
+        kind = kind.name,
+        localUri = localUri,
+        remoteRefJson = remoteRefJson,
+        mimeType = mimeType,
+        fileName = fileName,
+        sizeBytes = sizeBytes,
+        durationMs = durationMs,
+        thumbnailUri = thumbnailUri,
+        encryptedMetaJson = encryptedMetaJson,
     )
 
 fun UnifiedMessageRow.toDomain(): UnifiedTimelineItem =
