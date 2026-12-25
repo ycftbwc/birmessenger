@@ -50,15 +50,6 @@ jobs:
           fi
           echo "Selected abiMode=$(grep mode "$GITHUB_OUTPUT" | cut -d= -f2)"
 
-      - name: Static analysis (ktlint & detekt)
-        run: gradle ktlintCheck detekt --stacktrace
-
-      - name: Unit tests & Android lint
-        run: gradle testDebugUnitTest :app:lintDebug -PabiMode=${{ steps.abi.outputs.mode }} --stacktrace
-
-      - name: Build Debug APK
-        run: gradle :app:assembleDebug -PabiMode=${{ steps.abi.outputs.mode }} --stacktrace
-
       - name: Prepare signing keystore
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
@@ -87,8 +78,12 @@ jobs:
             echo "Using ephemeral anonymous CI signing keystore."
           fi
 
-      - name: Build Signed Release APK
-        run: gradle :app:assembleRelease -PabiMode=${{ steps.abi.outputs.mode }} --stacktrace
+      - name: Check, test, lint, and build Debug + Release APKs
+        run: >
+          gradle ktlintCheck detekt testDebugUnitTest :app:lintDebug
+          :app:assembleDebug :app:assembleRelease
+          -PabiMode=${{ steps.abi.outputs.mode }}
+          --parallel --build-cache --continue --stacktrace
 
       - name: Record APK sizes in summary
         run: |

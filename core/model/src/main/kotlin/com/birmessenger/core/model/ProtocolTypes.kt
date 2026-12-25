@@ -7,7 +7,10 @@ import kotlinx.serialization.Serializable
  * RCS is intentionally omitted (marked Won't for now; see docs/research/rcs.md).
  */
 @Serializable
-enum class ProtocolType(val displayName: String, val badgeCode: String) {
+enum class ProtocolType(
+    val displayName: String,
+    val badgeCode: String,
+) {
     MATRIX(displayName = "Matrix", badgeCode = "MX"),
     XMPP(displayName = "XMPP", badgeCode = "XM"),
     IRC(displayName = "IRC", badgeCode = "IRC"),
@@ -22,7 +25,10 @@ enum class ProtocolType(val displayName: String, val badgeCode: String) {
  * Ordered security tiers used to enforce the never-silent-downgrade invariant.
  */
 @Serializable
-enum class SecurityLevel(val rank: Int, val label: String) {
+enum class SecurityLevel(
+    val rank: Int,
+    val label: String,
+) {
     PLAINTEXT(rank = 1, label = "Unencrypted"),
     TRANSPORT_TLS(rank = 2, label = "Transport TLS"),
     E2EE_UNVERIFIED(rank = 3, label = "E2EE (Unverified)"),
