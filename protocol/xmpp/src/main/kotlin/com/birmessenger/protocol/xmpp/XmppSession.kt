@@ -183,12 +183,13 @@ class XmppSession(
 
     override suspend fun sendMessage(request: SendRequest): SendResult =
         withContext(dispatchers.io) {
-            val conn = connection?.takeIf { it.isAuthenticated }
-                ?: return@withContext SendResult.Failed(
-                    code = "OFFLINE",
-                    message = "XMPP session not connected",
-                    retryable = true,
-                )
+            val conn =
+                connection?.takeIf { it.isAuthenticated }
+                    ?: return@withContext SendResult.Failed(
+                        code = "OFFLINE",
+                        message = "XMPP session not connected",
+                        retryable = true,
+                    )
             val targetJid =
                 runCatching { JidCreate.bareFrom(request.nativeTarget) }
                     .getOrElse {
@@ -200,13 +201,14 @@ class XmppSession(
                     }
 
             if (request.minimumSecurityLevel >= SecurityLevel.E2EE_UNVERIFIED) {
-                val omemo = omemoManager
-                    ?: return@withContext SendResult.Failed(
-                        code = "ENCRYPTION_UNAVAILABLE",
-                        message = "OMEMO is not initialized; refusing plaintext downgrade.",
-                        retryable = false,
-                        encryptionUnavailable = true,
-                    )
+                val omemo =
+                    omemoManager
+                        ?: return@withContext SendResult.Failed(
+                            code = "ENCRYPTION_UNAVAILABLE",
+                            message = "OMEMO is not initialized; refusing plaintext downgrade.",
+                            retryable = false,
+                            encryptionUnavailable = true,
+                        )
                 return@withContext runCatching {
                     val sent = omemo.encrypt(targetJid, request.bodyText)
                     val stanza = sent.buildMessage(StanzaBuilder.buildMessage(request.localMessageId.value), targetJid)
@@ -264,15 +266,21 @@ class XmppSession(
     ): HistoryPage =
         withContext(dispatchers.io) {
             val conn = connection?.takeIf { it.isAuthenticated } ?: return@withContext HistoryPage(emptyList(), null)
-            val peerJid = runCatching { JidCreate.bareFrom(scope.nativeConversationId) }.getOrNull()
-                ?: return@withContext HistoryPage(emptyList(), null)
+            val peerJid =
+                runCatching { JidCreate.bareFrom(scope.nativeConversationId) }.getOrNull()
+                    ?: return@withContext HistoryPage(emptyList(), null)
             val mam = MamManager.getInstanceFor(conn)
-            val query = runCatching { mam.queryMostRecentPage(peerJid, scope.limit) }.getOrNull()
-                ?: return@withContext HistoryPage(emptyList(), null)
+            val query =
+                runCatching { mam.queryMostRecentPage(peerJid, scope.limit) }.getOrNull()
+                    ?: return@withContext HistoryPage(emptyList(), null)
             val messages =
                 query.messages.mapNotNull { m ->
                     val body = m.body ?: return@mapNotNull null
-                    val from = m.from?.asBareJid()?.toString().orEmpty()
+                    val from =
+                        m.from
+                            ?.asBareJid()
+                            ?.toString()
+                            .orEmpty()
                     val isOut = from == XmppJidValidator.toBareJid(account.address)
                     Message(
                         id = MessageId("xm_${account.id.value}_${m.stanzaId ?: clock.nowMs()}"),
@@ -294,8 +302,9 @@ class XmppSession(
 
     override suspend fun performAction(action: ProtocolAction): ActionResult =
         withContext(dispatchers.io) {
-            val conn = connection?.takeIf { it.isAuthenticated }
-                ?: return@withContext ActionResult.Error("OFFLINE", "XMPP session not connected")
+            val conn =
+                connection?.takeIf { it.isAuthenticated }
+                    ?: return@withContext ActionResult.Error("OFFLINE", "XMPP session not connected")
             runCatching {
                 when (action) {
                     is ProtocolAction.MarkRead -> {
@@ -305,7 +314,13 @@ class XmppSession(
                                 .builder("displayed", XmppCustomXeps.NS_CHAT_MARKERS)
                                 .addAttribute("id", action.nativeMessageId)
                                 .build()
-                        conn.sendStanza(StanzaBuilder.buildMessage().to(to).addExtension(ext).build())
+                        val msg =
+                            StanzaBuilder
+                                .buildMessage()
+                                .to(to)
+                                .addExtension(ext)
+                                .build()
+                        conn.sendStanza(msg)
                         ActionResult.Ok()
                     }
                     is ProtocolAction.SetTyping -> {
@@ -323,7 +338,13 @@ class XmppSession(
                                 .addAttribute("id", action.nativeMessageId)
                                 .addElement("reaction", action.emoji)
                                 .build()
-                        conn.sendStanza(StanzaBuilder.buildMessage().to(to).addExtension(ext).build())
+                        val msg =
+                            StanzaBuilder
+                                .buildMessage()
+                                .to(to)
+                                .addExtension(ext)
+                                .build()
+                        conn.sendStanza(msg)
                         ActionResult.Ok()
                     }
                     is ProtocolAction.Retract -> {
@@ -333,7 +354,13 @@ class XmppSession(
                                 .builder("retract", XmppCustomXeps.NS_RETRACT)
                                 .addAttribute("id", action.nativeMessageId)
                                 .build()
-                        conn.sendStanza(StanzaBuilder.buildMessage().to(to).addExtension(ext).build())
+                        val msg =
+                            StanzaBuilder
+                                .buildMessage()
+                                .to(to)
+                                .addExtension(ext)
+                                .build()
+                        conn.sendStanza(msg)
                         ActionResult.Ok()
                     }
                     is ProtocolAction.Edit -> {
@@ -386,7 +413,11 @@ class XmppSession(
                     decryptedMessage: OmemoMessage.Received,
                 ) {
                     val body = decryptedMessage.body ?: return
-                    val sender = stanza.from?.asBareJid()?.toString().orEmpty()
+                    val sender =
+                        stanza.from
+                            ?.asBareJid()
+                            ?.toString()
+                            .orEmpty()
                     emitIncoming(
                         senderBareJid = sender,
                         nativeId = stanza.stanzaId ?: clock.nowMs().toString(),
@@ -402,7 +433,11 @@ class XmppSession(
                     decryptedCarbonCopy: OmemoMessage.Received,
                 ) {
                     val body = decryptedCarbonCopy.body ?: return
-                    val sender = carbonCopy.from?.asBareJid()?.toString().orEmpty()
+                    val sender =
+                        carbonCopy.from
+                            ?.asBareJid()
+                            ?.toString()
+                            .orEmpty()
                     emitIncoming(
                         senderBareJid = sender,
                         nativeId = carbonCopy.stanzaId ?: clock.nowMs().toString(),

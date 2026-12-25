@@ -115,6 +115,11 @@ kotlin {
     }
 }
 
+configurations.configureEach {
+    exclude(group = "org.codelibs", module = "xpp3")
+    exclude(group = "com.google.protobuf", module = "protobuf-java")
+}
+
 dependencies {
     implementation(projects.core.model)
     implementation(projects.core.common)

@@ -91,9 +91,10 @@ object XmppCustomXeps {
         if (fragment.length != expectedHexLen || !fragment.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) {
             return null
         }
-        val raw = ByteArray(GCM_IV_BYTES + AES_KEY_BYTES) { i ->
-            fragment.substring(i * 2, i * 2 + 2).toInt(HEX_RADIX).toByte()
-        }
+        val raw =
+            ByteArray(GCM_IV_BYTES + AES_KEY_BYTES) { i ->
+                fragment.substring(i * 2, i * 2 + 2).toInt(HEX_RADIX).toByte()
+            }
         return AesGcmUrlParts(
             httpsUrl = base.replaceFirst("aesgcm://", "https://"),
             iv = raw.copyOfRange(0, GCM_IV_BYTES),
@@ -115,8 +116,7 @@ object XmppCustomXeps {
         replyToId: String,
     ): String = "<reply to=\"${escapeXml(toJid)}\" id=\"${escapeXml(replyToId)}\" xmlns=\"$NS_REPLY\"/>"
 
-    fun buildRetractXml(originId: String): String =
-        "<retract id=\"${escapeXml(originId)}\" xmlns=\"$NS_RETRACT\"/>"
+    fun buildRetractXml(originId: String): String = "<retract id=\"${escapeXml(originId)}\" xmlns=\"$NS_RETRACT\"/>"
 
     fun buildJingleProposeXml(
         callId: String,

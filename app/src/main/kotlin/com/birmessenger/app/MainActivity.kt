@@ -235,13 +235,16 @@ private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
                     ShellTab.SETTINGS ->
                         SettingsTab(
                             state = state,
-                            onManageIdentities = { showIdentitySheet = true },
-                            onOpenAccounts = { activeRoute = DetailRoute.Accounts },
-                            onStartService = { ConnectionForegroundService.start(context) },
-                            onStopService = { ConnectionForegroundService.stop(context) },
-                            onSelectDistributor = viewModel::selectUnifiedPushDistributor,
-                            onLoadDemoSandbox = viewModel::loadDemoSandbox,
-                            onToggleMatrixOffline = viewModel::toggleDemoMatrixOffline,
+                            actions =
+                                SettingsActions(
+                                    onManageIdentities = { showIdentitySheet = true },
+                                    onOpenAccounts = { activeRoute = DetailRoute.Accounts },
+                                    onStartService = { ConnectionForegroundService.start(context) },
+                                    onStopService = { ConnectionForegroundService.stop(context) },
+                                    onSelectDistributor = viewModel::selectUnifiedPushDistributor,
+                                    onLoadDemoSandbox = viewModel::loadDemoSandbox,
+                                    onToggleMatrixOffline = viewModel::toggleDemoMatrixOffline,
+                                ),
                         )
                 }
             }
@@ -301,18 +304,29 @@ private fun CallsPlaceholder() {
     }
 }
 
+private data class SettingsActions(
+    val onManageIdentities: () -> Unit,
+    val onOpenAccounts: () -> Unit,
+    val onStartService: () -> Unit,
+    val onStopService: () -> Unit,
+    val onSelectDistributor: (String?) -> Unit,
+    val onLoadDemoSandbox: () -> Unit,
+    val onToggleMatrixOffline: () -> Unit,
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsTab(
     state: AppShellUiState,
-    onManageIdentities: () -> Unit,
-    onOpenAccounts: () -> Unit,
-    onStartService: () -> Unit,
-    onStopService: () -> Unit,
-    onSelectDistributor: (String?) -> Unit,
-    onLoadDemoSandbox: () -> Unit,
-    onToggleMatrixOffline: () -> Unit,
+    actions: SettingsActions,
 ) {
+    val onManageIdentities = actions.onManageIdentities
+    val onOpenAccounts = actions.onOpenAccounts
+    val onStartService = actions.onStartService
+    val onStopService = actions.onStopService
+    val onSelectDistributor = actions.onSelectDistributor
+    val onLoadDemoSandbox = actions.onLoadDemoSandbox
+    val onToggleMatrixOffline = actions.onToggleMatrixOffline
     Column(
         modifier =
             Modifier

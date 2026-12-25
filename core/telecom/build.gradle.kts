@@ -29,7 +29,7 @@ kotlin {
 dependencies {
     api(projects.core.model)
     api(projects.core.common)
-    implementation(libs.androidx.core.telecom)
+    api(libs.androidx.core.telecom)
     api(platform(libs.koin.bom))
     api(libs.koin.core)
     api(libs.koin.android)

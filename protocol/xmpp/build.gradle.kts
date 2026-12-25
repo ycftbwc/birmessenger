@@ -31,6 +31,8 @@ configurations.configureEach {
     exclude(group = "org.junit.jupiter")
     exclude(group = "org.mockito")
     exclude(group = "xpp3", module = "xpp3")
+    exclude(group = "org.codelibs", module = "xpp3")
+    exclude(group = "com.google.protobuf", module = "protobuf-java")
 }
 
 dependencies {
@@ -45,6 +47,7 @@ dependencies {
     implementation(libs.smack.experimental)
     implementation(libs.smack.omemo)
     implementation(libs.smack.omemo.signal)
+    implementation("org.whispersystems:signal-protocol-java:2.8.1")
     implementation(libs.stream.webrtc)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)

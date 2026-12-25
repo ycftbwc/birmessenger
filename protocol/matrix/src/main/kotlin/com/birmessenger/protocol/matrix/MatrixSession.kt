@@ -232,8 +232,9 @@ class MatrixSession(
     ): HistoryPage =
         withContext(dispatchers.io) {
             val activeClient = client ?: return@withContext HistoryPage(emptyList(), null)
-            val room = resolveRoom(activeClient, scope.nativeConversationId)
-                ?: return@withContext HistoryPage(emptyList(), null)
+            val room =
+                resolveRoom(activeClient, scope.nativeConversationId)
+                    ?: return@withContext HistoryPage(emptyList(), null)
             val timeline = getOrOpenTimeline(room)
             val reachedStart = runCatching { timeline.paginateBackwards(scope.limit.toUShort()) }.getOrDefault(true)
             HistoryPage(messages = emptyList(), nextCursor = if (reachedStart) null else "more")
@@ -245,20 +246,23 @@ class MatrixSession(
             runCatching {
                 when (action) {
                     is ProtocolAction.MarkRead -> {
-                        val room = activeClient.getRoom(action.nativeConversationId)
-                            ?: return@runCatching ActionResult.Error("ROOM_NOT_FOUND", action.nativeConversationId)
+                        val room =
+                            activeClient.getRoom(action.nativeConversationId)
+                                ?: return@runCatching ActionResult.Error("ROOM_NOT_FOUND", action.nativeConversationId)
                         getOrOpenTimeline(room).sendReadReceipt(ReceiptType.READ, action.nativeMessageId)
                         ActionResult.Ok()
                     }
                     is ProtocolAction.SetTyping -> {
-                        val room = activeClient.getRoom(action.nativeConversationId)
-                            ?: return@runCatching ActionResult.Error("ROOM_NOT_FOUND", action.nativeConversationId)
+                        val room =
+                            activeClient.getRoom(action.nativeConversationId)
+                                ?: return@runCatching ActionResult.Error("ROOM_NOT_FOUND", action.nativeConversationId)
                         room.typingNotice(action.isTyping)
                         ActionResult.Ok()
                     }
                     is ProtocolAction.React -> {
-                        val room = activeClient.getRoom(action.nativeConversationId)
-                            ?: return@runCatching ActionResult.Error("ROOM_NOT_FOUND", action.nativeConversationId)
+                        val room =
+                            activeClient.getRoom(action.nativeConversationId)
+                                ?: return@runCatching ActionResult.Error("ROOM_NOT_FOUND", action.nativeConversationId)
                         getOrOpenTimeline(room).toggleReaction(
                             EventOrTransactionId.EventId(action.nativeMessageId),
                             action.emoji,
@@ -266,14 +270,16 @@ class MatrixSession(
                         ActionResult.Ok()
                     }
                     is ProtocolAction.Retract -> {
-                        val room = activeClient.getRoom(action.nativeConversationId)
-                            ?: return@runCatching ActionResult.Error("ROOM_NOT_FOUND", action.nativeConversationId)
+                        val room =
+                            activeClient.getRoom(action.nativeConversationId)
+                                ?: return@runCatching ActionResult.Error("ROOM_NOT_FOUND", action.nativeConversationId)
                         room.redact(action.nativeMessageId, null)
                         ActionResult.Ok()
                     }
                     is ProtocolAction.Edit -> {
-                        val room = activeClient.getRoom(action.nativeConversationId)
-                            ?: return@runCatching ActionResult.Error("ROOM_NOT_FOUND", action.nativeConversationId)
+                        val room =
+                            activeClient.getRoom(action.nativeConversationId)
+                                ?: return@runCatching ActionResult.Error("ROOM_NOT_FOUND", action.nativeConversationId)
                         val edited = EditedContent.RoomMessage(messageEventContentFromMarkdown(action.newBodyText))
                         getOrOpenTimeline(room).edit(EventOrTransactionId.EventId(action.nativeMessageId), edited)
                         ActionResult.Ok()
