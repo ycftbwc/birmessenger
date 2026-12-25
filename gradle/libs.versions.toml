@@ -24,6 +24,10 @@ matrixSdk = "26.12.17"
 livekitAndroid = "2.32.0"
 smack = "4.5.0"
 streamWebrtc = "1.3.10"
+angusMail = "2.0.5"
+pgpainless = "2.0.5"
+jsoup = "1.22.1"
+appauth = "0.11.1"
 junit = "4.13.2"
 turbine = "1.2.1"
 ktlintGradle = "15.0.1"
@@ -73,6 +77,10 @@ smack-experimental = { module = "org.igniterealtime.smack:smack-experimental", v
 smack-omemo = { module = "org.igniterealtime.smack:smack-omemo", version.ref = "smack" }
 smack-omemo-signal = { module = "org.igniterealtime.smack:smack-omemo-signal", version.ref = "smack" }
 stream-webrtc = { module = "io.getstream:stream-webrtc-android", version.ref = "streamWebrtc" }
+angus-mail = { module = "org.eclipse.angus:angus-mail", version.ref = "angusMail" }
+pgpainless-core = { module = "org.pgpainless:pgpainless-core", version.ref = "pgpainless" }
+jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
+appauth = { module = "net.openid:appauth", version.ref = "appauth" }
 junit = { module = "junit:junit", version.ref = "junit" }
 turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
 

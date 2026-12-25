@@ -40,17 +40,17 @@
 
 | Feature | Priority | Status | Notes |
 | --- | --- | --- | --- |
-| Direct TLS connection (port 6697 default, SNI, cert verify + TOFU opt-in) | P0 | Planned | Custom Kotlin coroutines engine |
-| `cap-3.2`, `cap-notify`, `sts`, `utf8only` | P0 | Planned | Strict Transport Security persisted |
-| `sasl` (`PLAIN`, `EXTERNAL` client cert, `SCRAM-SHA-256`) | P0 | Planned | |
+| Direct TLS connection (port 6697 default, SNI, cert verify + TOFU opt-in) | P0 | In Progress | Pure Kotlin `SSLSocket` engine in `:protocol:irc` (M4a) |
+| `cap-3.2`, `cap-notify`, `sts`, `utf8only` | P0 | In Progress | `CAP LS 302` + `IrcStsPolicyParser` tested (M4a) |
+| `sasl` (`PLAIN`, `EXTERNAL` client cert, `SCRAM-SHA-256`) | P0 | In Progress | `PLAIN` + `SCRAM-SHA-256` tested (M4a) |
 | Send/receive channel & direct messages (`PRIVMSG`, `NOTICE`, `/me`) | P0 | Planned | |
 | `message-tags`, `server-time`, `msgid`, `batch`, `echo-message`, `labeled-response`, `standard-replies` | P0 | Planned | |
 | `account-tag`, `account-notify`, `away-notify`, `extended-join`, `multi-prefix`, `chghost`, `setname`, `userhost-in-names`, `bot`, `invite-notify` | P1 | Planned | |
 | `soju` bouncer first-class (`soju.im/bouncer-networks`, `BOUNCER LIST/ADD/DELNETWORK`) | P0 | Planned | Single socket multiplexing |
 | ZNC bouncer playback (`znc.in/playback`, `znc.in/self-message`, `znc.in/batch/playback`) | P1 | Planned | |
-| `draft/chathistory` (`LATEST`, `BEFORE`, `AFTER`, `BETWEEN`, `AROUND`, `TARGETS`) | P0 | Planned | History gap backfill |
+| `draft/chathistory` (`LATEST`, `BEFORE`, `AFTER`, `BETWEEN`, `AROUND`, `TARGETS`) | P0 | In Progress | `CHATHISTORY LATEST` wired in `IrcSession` (M4a) |
 | `draft/read-marker` (`MARKREAD`) | P1 | Planned | Cross-device read sync |
-| `draft/multiline` send & receive (with `LINELEN` split fallback) | P1 | Planned | |
+| `draft/multiline` send & receive (with `LINELEN` split fallback) | P1 | In Progress | `IrcMultilineSplitter` tested (M4a) |
 | Client-only tags: `+typing`, `+reply`, `+draft/react`, `+draft/channel-context` | P1 | Planned | |
 | Protocol-native channel modes (`+o/+v/+m/+i/+t/+k/+l`), topic, bans, WHOIS, slash cmds | P1 | Planned | Exposed via `ProtocolExtension` |
 | Nick completion & highlight/mention rules | P1 | Planned | |
@@ -109,8 +109,8 @@
 
 | Feature | Priority | Status | Notes |
 | --- | --- | --- | --- |
-| Embedded `deltachat-rpc-server` `v2.73.0` (JSON-RPC 2.0 over stdio) | P0 | Planned | Packaged in `jniLibs` (`arm64-v8a`, `armeabi-v7a`) |
-| `dcaccount:` (Chatmail instant relay) & `dclogin:` QR + manual IMAP/SMTP setup | P0 | Planned | |
+| Embedded `deltachat-rpc-server` `v2.73.0` (JSON-RPC 2.0 over stdio) | P0 | In Progress | SHA-256 verified CI fetch + `DeltaChatRpcClient` (M4a) |
+| `dcaccount:` (Chatmail instant relay) & `dclogin:` QR + manual IMAP/SMTP setup | P0 | In Progress | `DeltaChatUriParser` tested + wired (M4a) |
 | 1:1 & group messaging with mandatory Autocrypt E2EE | P0 | Planned | |
 | SecureJoin QR (`OPENPGP4FPR:`) contact verification & Verified Groups | P0 | Planned | |
 | Replies, reactions, edits, delete/retract, read receipts (`MDN`) | P1 | Planned | |
@@ -118,7 +118,7 @@
 | Disappearing messages & broadcast lists | P1 | Planned | |
 | Multi-device transfer / second-device QR & core backup export | P1 | Planned | |
 | Polls & live location streaming | P2 | Planned | |
-| Sandboxed in-app Webxdc (`.xdc`) mini-apps (strict offline WebView) | P2 | Planned | Zero network egress, narrow JS bridge |
+| Sandboxed in-app Webxdc (`.xdc`) mini-apps (strict offline WebView) | P2 | In Progress | `WebxdcSandboxConfigurator` + traversal tests (M4a) |
 | `x86_64` prebuilt binary | P2 | Planned | Upstream v2.73.0 releases `arm64-v8a`/`armeabi-v7a` only; optional `cargo-ndk` CI recipe |
 
 ---
@@ -128,16 +128,16 @@
 
 | Feature | Priority | Status | Notes |
 | --- | --- | --- | --- |
-| IMAP (`RFC 3501`/`9051`) + SMTP (`RFC 5321`/`8314`) TLS account setup | P0 | Planned | `angus-mail 2.0.5` |
-| OAuth2 / `XOAUTH2` / `OAUTHBEARER` via system browser / Custom Tabs (`AppAuth`) | P0 | Planned | Zero embedded login WebView |
+| IMAP (`RFC 3501`/`9051`) + SMTP (`RFC 5321`/`8314`) TLS account setup | P0 | In Progress | `EmailSession` IMAPS/SMTPS wired (M4a) |
+| OAuth2 / `XOAUTH2` / `OAUTHBEARER` via system browser / Custom Tabs (`AppAuth`) | P0 | In Progress | `EmailOAuthHelper` + redirect scheme wired (M4a) |
 | `IDLE` (`RFC 2177`), `CONDSTORE` (`RFC 4551`), `QRESYNC` (`RFC 5162`), `UIDPLUS`, `MOVE`, `SPECIAL-USE` | P0 | Planned | Watchdog + `WorkManager` fallback |
-| Conversation threading (`In-Reply-To`, `References`, JWZ-style) | P0 | Planned | Unified view + full email view |
+| Conversation threading (`In-Reply-To`, `References`, JWZ-style) | P0 | In Progress | `EmailThreadResolver` tested (M4a) |
 | Full normal email composer (Subject, To/Cc/Bcc, attachments, reply/reply-all/forward) | P0 | Planned | Never flattened to plain chat |
 | Folder drawer, move/archive/delete/spam/star/read-unread | P1 | Planned | |
-| Sanitized HTML / plaintext toggle, **remote images blocked by default**, raw headers viewer | P1 | Planned | |
-| Built-in OpenPGP (`RFC 9580`/`4880`, PGP/MIME `RFC 3156`) via `pgpainless-core 2.0.5` | P0 | Planned | **NO OpenKeychain required** |
-| Autocrypt Level 1 (`Autocrypt` & `Autocrypt-Gossip` headers, key gen/import/export) | P1 | Planned | Never silent downgrade |
-| JMAP Core + Mail (`RFC 8620`/`8621`) + EventSource push | P1 | Planned | `rs.ltt.jmap:jmap-client 0.9.0` |
+| Sanitized HTML / plaintext toggle, **remote images blocked by default**, raw headers viewer | P1 | In Progress | `EmailHtmlSanitizer` (Jsoup) tested (M4a) |
+| Built-in OpenPGP (`RFC 9580`/`4880`, PGP/MIME `RFC 3156`) via `pgpainless-core 2.0.5` | P0 | In Progress | `OpenPgpEngine` round-trip tested (M4a) |
+| Autocrypt Level 1 (`Autocrypt` & `Autocrypt-Gossip` headers, key gen/import/export) | P1 | In Progress | Autocrypt header encode/parse tested (M4a) |
+| JMAP Core + Mail (`RFC 8620`/`8621`) + EventSource push | P1 | In Progress | OkHttp `JmapClient` wired (M4a) |
 | S/MIME encryption & signing | P2 | Planned | |
 | OpenPGP WKD / HKP keyserver lookup (explicit user toggle) | P2 | Planned | Privacy-preserving opt-in |
 

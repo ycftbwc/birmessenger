@@ -23,3 +23,6 @@ local.properties
 *.key
 secrets.properties
 .env
+
+# Verified downloaded native binaries (fetched in CI / locally)
+protocol/deltachat/src/main/jniLibs/**/*.so

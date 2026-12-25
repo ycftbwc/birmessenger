@@ -23,8 +23,9 @@ android {
         applicationId = "com.birmessenger.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0-m3"
+        versionCode = 5
+        versionName = "0.5.0-m4a"
+        manifestPlaceholders["appAuthRedirectScheme"] = "com.birmessenger.oauth"
 
         if (!isReleaseAbiMode) {
             ndk {
@@ -85,7 +86,18 @@ android {
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
+            pickFirsts +=
+                listOf(
+                    "META-INF/mailcap.default",
+                    "META-INF/mimetypes.default",
+                    "META-INF/javamail.providers",
+                    "META-INF/javamail.address.map",
+                    "META-INF/javamail.charset.map",
+                )
             excludes +=
                 listOf(
                     "META-INF/DEPENDENCIES",
@@ -136,6 +148,9 @@ dependencies {
     implementation(projects.protocol.fake)
     implementation(projects.protocol.matrix)
     implementation(projects.protocol.xmpp)
+    implementation(projects.protocol.irc)
+    implementation(projects.protocol.deltachat)
+    implementation(projects.protocol.email)
     implementation(projects.feature.inbox)
     implementation(projects.feature.contacts)
     implementation(projects.feature.conversation)

@@ -50,6 +50,17 @@ jobs:
           fi
           echo "Selected abiMode=$(grep mode "$GITHUB_OUTPUT" | cut -d= -f2)"
 
+      - name: Cache Delta Chat RPC native binaries
+        uses: actions/cache@v4
+        with:
+          path: protocol/deltachat/src/main/jniLibs
+          key: deltachat-rpc-v2.73.0-${{ steps.abi.outputs.mode }}
+
+      - name: Fetch and SHA-256 verify Delta Chat RPC binaries
+        env:
+          ABI_MODE: ${{ steps.abi.outputs.mode }}
+        run: bash scripts/fetch_deltachat_rpc.sh
+
       - name: Prepare signing keystore
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}

@@ -32,3 +32,18 @@
 -dontwarn livekit.**
 -dontwarn io.livekit.**
 -dontwarn org.webrtc.**
+
+# Jakarta Mail / Angus Mail providers
+-keep class com.sun.mail.** { *; }
+-keep class org.eclipse.angus.** { *; }
+-keep class jakarta.mail.** { *; }
+-keep class jakarta.activation.** { *; }
+
+-dontwarn org.pgpainless.**
+-dontwarn org.jsoup.**
+-dontwarn net.openid.appauth.**
+-dontwarn jakarta.mail.**
+-dontwarn jakarta.activation.**
+-dontwarn org.eclipse.angus.**
+-dontwarn org.graalvm.**
+-dontwarn javax.security.sasl.**
