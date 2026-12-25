@@ -2,8 +2,8 @@ pluginManagement {
     repositories {
         google {
             content {
-                includeGroupByRegex("com\.android.*")
-                includeGroupByRegex("com\.google.*")
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
                 includeGroupByRegex("androidx.*")
             }
         }
@@ -26,14 +26,14 @@ dependencyResolutionManagement {
         maven {
             url = uri("https://download.linphone.org/releases/maven_repository")
             content {
-                includeGroupByRegex("org\.linphone.*")
+                includeGroupByRegex("org\\.linphone.*")
             }
         }
         maven {
             url = uri("https://jitpack.io")
             content {
-                includeGroupByRegex("com\.github\.(FossifyOrg|smswithoutborders).*")
-                includeGroupByRegex("org\.fossify.*")
+                includeGroupByRegex("com\\.github\\.(FossifyOrg|smswithoutborders).*")
+                includeGroupByRegex("org\\.fossify.*")
             }
         }
     }
