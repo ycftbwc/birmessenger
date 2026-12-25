@@ -39,7 +39,8 @@ class DatabasePassphraseProvider(
     }
 
     internal fun encodeBlob(blob: EncryptedBlob): ByteArray =
-        ByteBuffer.allocate(Int.SIZE_BYTES + blob.iv.size + blob.ciphertext.size)
+        ByteBuffer
+            .allocate(Int.SIZE_BYTES + blob.iv.size + blob.ciphertext.size)
             .putInt(blob.iv.size)
             .put(blob.iv)
             .put(blob.ciphertext)

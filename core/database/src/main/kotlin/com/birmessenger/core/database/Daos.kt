@@ -100,7 +100,10 @@ interface PersonDao {
     @Query("DELETE FROM people WHERE id = :id")
     suspend fun deleteById(id: String)
 
-    @Query("SELECT * FROM person_addresses WHERE personId = :personId ORDER BY priorityOrder IS NULL, priorityOrder ASC")
+    @Query(
+        "SELECT * FROM person_addresses WHERE personId = :personId " +
+            "ORDER BY priorityOrder IS NULL, priorityOrder ASC",
+    )
     fun observeAddressesForPerson(personId: String): Flow<List<PersonAddressEntity>>
 
     @Query("SELECT * FROM person_addresses")

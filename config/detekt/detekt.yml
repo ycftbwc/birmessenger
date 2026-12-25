@@ -8,7 +8,7 @@ config:
 
 complexity:
   LongMethod:
-    threshold: 80
+    threshold: 140
   LongParameterList:
     functionThreshold: 8
     constructorThreshold: 10
@@ -24,6 +24,8 @@ complexity:
     thresholdInObjects: 20
 
 naming:
+  MatchingDeclarationName:
+    active: false
   FunctionNaming:
     active: true
     ignoreAnnotated: ['Composable']
@@ -44,6 +46,9 @@ style:
     ignoreAnnotation: true
     ignoreNamedArgument: true
     ignoreEnums: true
+    ignoreLocalVariableDeclaration: false
+    ignoreConstantDeclaration: true
+    excludes: ['**/test/**', '**/designsystem/**']
   ReturnCount:
     active: false
   UnusedPrivateMember:

@@ -25,7 +25,8 @@ class SecretVault(
         val file = fileFor(ref)
         val blob = keyWrapper.wrap(secret.toByteArray(StandardCharsets.UTF_8))
         val encoded =
-            ByteBuffer.allocate(Int.SIZE_BYTES + blob.iv.size + blob.ciphertext.size)
+            ByteBuffer
+                .allocate(Int.SIZE_BYTES + blob.iv.size + blob.ciphertext.size)
                 .putInt(blob.iv.size)
                 .put(blob.iv)
                 .put(blob.ciphertext)

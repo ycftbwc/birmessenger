@@ -39,7 +39,7 @@ class TelecomCallBridge(
         onDisconnect: suspend (DisconnectCause) -> Unit,
         onSetActive: suspend () -> Unit,
         onSetInactive: suspend () -> Unit,
-        block: suspend CallControlScope.() -> Unit,
+        block: CallControlScope.() -> Unit,
     ) {
         ensureRegistered()
         val attributes =

@@ -11,6 +11,34 @@ object AdaptiveKeepalivePolicy {
     private const val BASE_BACKOFF_MS = 2_000L
     private const val MAX_BACKOFF_MS = 5 * 60 * 1_000L
     private const val MAX_EXPONENT = 8
+    private const val MILLIS_PER_SECOND = 1_000L
+    private const val DOZE_MULTIPLIER = 2.0
+    private const val METERED_IDLE_MULTIPLIER = 1.5
+    private const val MAX_JITTER_RATIO = 0.25
+
+    private val ACTIVE_SECONDS: Map<ProtocolType, Long> =
+        mapOf(
+            ProtocolType.IRC to 60L,
+            ProtocolType.XMPP to 90L,
+            ProtocolType.MATRIX to 60L,
+            ProtocolType.SIP to 45L,
+            ProtocolType.DELTA_CHAT to 120L,
+            ProtocolType.EMAIL to 300L,
+            ProtocolType.MUMBLE to 15L,
+            ProtocolType.SMS to 0L,
+        )
+
+    private val IDLE_SECONDS: Map<ProtocolType, Long> =
+        mapOf(
+            ProtocolType.IRC to 180L,
+            ProtocolType.XMPP to 240L,
+            ProtocolType.MATRIX to 180L,
+            ProtocolType.SIP to 120L,
+            ProtocolType.DELTA_CHAT to 300L,
+            ProtocolType.EMAIL to 900L,
+            ProtocolType.MUMBLE to 15L,
+            ProtocolType.SMS to 0L,
+        )
 
     fun keepaliveIntervalMs(
         protocol: ProtocolType,
@@ -18,22 +46,11 @@ object AdaptiveKeepalivePolicy {
         dozeMode: Boolean,
         isMetered: Boolean,
     ): Long {
-        val baseSeconds =
-            when (protocol) {
-                ProtocolType.IRC -> if (screenOn) 60L else 180L
-                ProtocolType.XMPP -> if (screenOn) 90L else 240L
-                ProtocolType.MATRIX -> if (screenOn) 60L else 180L
-                ProtocolType.SIP -> if (screenOn) 45L else 120L
-                ProtocolType.DELTA_CHAT -> if (screenOn) 120L else 300L
-                ProtocolType.EMAIL -> if (screenOn) 300L else 900L
-                ProtocolType.MUMBLE -> 15L
-                ProtocolType.SMS -> 0L // OS broadcast driven
-            }
+        val baseSeconds = (if (screenOn) ACTIVE_SECONDS[protocol] else IDLE_SECONDS[protocol]) ?: 0L
         if (baseSeconds == 0L) return 0L
-        var multiplier = 1.0
-        if (dozeMode) multiplier *= 2.0
-        if (isMetered && !screenOn) multiplier *= 1.5
-        return (baseSeconds * 1_000L * multiplier).toLong()
+        val dozeFactor = if (dozeMode) DOZE_MULTIPLIER else 1.0
+        val meteredFactor = if (isMetered && !screenOn) METERED_IDLE_MULTIPLIER else 1.0
+        return (baseSeconds * MILLIS_PER_SECOND * dozeFactor * meteredFactor).toLong()
     }
 
     fun reconnectBackoffMs(
@@ -43,7 +60,7 @@ object AdaptiveKeepalivePolicy {
         val safeAttempt = attempt.coerceIn(0, MAX_EXPONENT)
         val raw = BASE_BACKOFF_MS shl safeAttempt
         val capped = min(raw, MAX_BACKOFF_MS)
-        val clampedJitter = jitterRatio.coerceIn(-0.25, 0.25)
+        val clampedJitter = jitterRatio.coerceIn(-MAX_JITTER_RATIO, MAX_JITTER_RATIO)
         return (capped * (1.0 + clampedJitter)).toLong().coerceAtLeast(BASE_BACKOFF_MS)
     }
 }

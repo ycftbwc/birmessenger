@@ -136,7 +136,8 @@ class ConnectionCoordinator(
     private fun registerNetworkCallback() {
         if (networkCallbackRegistered) return
         val request =
-            NetworkRequest.Builder()
+            NetworkRequest
+                .Builder()
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 .build()
         runCatching {
@@ -153,7 +154,8 @@ class ConnectionCoordinator(
 
     private fun scheduleFallbackSync() {
         val constraints =
-            Constraints.Builder()
+            Constraints
+                .Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
         val request =

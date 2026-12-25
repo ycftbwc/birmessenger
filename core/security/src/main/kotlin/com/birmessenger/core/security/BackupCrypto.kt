@@ -48,7 +48,8 @@ object BackupCrypto {
             cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(GCM_TAG_BITS, iv))
             cipher.updateAAD(header)
             val ciphertext = cipher.doFinal(plaintext)
-            ByteBuffer.allocate(header.size + ciphertext.size)
+            ByteBuffer
+                .allocate(header.size + ciphertext.size)
                 .put(header)
                 .put(ciphertext)
                 .array()
@@ -98,7 +99,8 @@ object BackupCrypto {
         salt: ByteArray,
         iv: ByteArray,
     ): ByteArray =
-        ByteBuffer.allocate(HEADER_FIXED_SIZE + salt.size + iv.size)
+        ByteBuffer
+            .allocate(HEADER_FIXED_SIZE + salt.size + iv.size)
             .put(MAGIC)
             .putShort(VERSION)
             .putInt(config.memoryKiB)
@@ -116,7 +118,8 @@ object BackupCrypto {
         config: Argon2Config,
     ): ByteArray {
         val params =
-            Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
+            Argon2Parameters
+                .Builder(Argon2Parameters.ARGON2_id)
                 .withSalt(salt)
                 .withMemoryAsKB(config.memoryKiB)
                 .withIterations(config.iterations)

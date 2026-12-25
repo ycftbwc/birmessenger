@@ -98,7 +98,8 @@ class ConnectionForegroundService : LifecycleService() {
                 else -> "${summary.connectedCount}/${summary.totalEnabledCount} accounts connected"
             }
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        return NotificationCompat
+            .Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
             .setContentTitle("BirMessenger")
             .setContentText(body)
