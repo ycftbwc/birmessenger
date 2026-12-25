@@ -33,6 +33,7 @@ dependencyResolutionManagement {
             url = uri("https://jitpack.io")
             content {
                 includeGroupByRegex("com\\.github\\.(FossifyOrg|smswithoutborders).*")
+                includeGroupByRegex("com\\.github\\.davidliu.*")
                 includeGroupByRegex("org\\.fossify.*")
             }
         }
@@ -54,6 +55,9 @@ include(":core:designsystem")
 include(":core:service")
 include(":core:telecom")
 include(":protocol:fake")
+include(":protocol:matrix")
+include(":protocol:xmpp")
 include(":feature:inbox")
 include(":feature:contacts")
 include(":feature:conversation")
+include(":feature:onboarding")

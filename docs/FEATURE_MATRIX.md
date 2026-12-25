@@ -63,20 +63,20 @@
 
 | Feature | Priority | Status | Notes |
 | --- | --- | --- | --- |
-| Account login (RFC 6120/6121, SRV + `XEP-0368` Direct TLS, SASL2/SCRAM) | P0 | Planned | Smack `4.5.0` modular conn |
+| Account login (RFC 6120/6121, SRV + `XEP-0368` Direct TLS, SASL2/SCRAM) | P0 | In Progress | Smack `4.5.0` session + onboarding wired (M3) |
 | 1:1 text messaging, presence, roster management | P0 | Planned | |
-| `XEP-0198` Stream Management + `XEP-0352` CSI | P0 | Planned | Mobile reliability & battery |
-| `XEP-0280` Message Carbons + `XEP-0313` MAM history sync | P0 | Planned | Multi-device & gap backfill |
-| `XEP-0384` OMEMO 0.3 (`eu.siacs.conversations.axolotl`) + trust/QR verify | P0 | Planned | Default E2EE for 1:1 & private MUC |
+| `XEP-0198` Stream Management + `XEP-0352` CSI | P0 | In Progress | SM + resumption enabled in `XmppSession` (M3) |
+| `XEP-0280` Message Carbons + `XEP-0313` MAM history sync | P0 | In Progress | Carbons + `MamManager` backfill wired (M3) |
+| `XEP-0384` OMEMO 0.3 (`eu.siacs.conversations.axolotl`) + trust/QR verify | P0 | In Progress | `smack-omemo-signal` + file store + strict guard (M3) |
 | `XEP-0384` OMEMO:2 (`urn:xmpp:omemo:2`) + `XEP-0420` SCE dual-namespace interop | P1 | Planned | Interop with Dino/Monocles |
-| `XEP-0363` HTTP Upload + `XEP-0454` OMEMO encrypted media (`aesgcm://`) | P0 | Planned | Images, files, voice notes |
+| `XEP-0363` HTTP Upload + `XEP-0454` OMEMO encrypted media (`aesgcm://`) | P0 | In Progress | `XEP-0454` AES-256-GCM helper tested (M3) |
 | `XEP-0045` MUC (public channels & private OMEMO groups) + `XEP-0402` Bookmarks 2 + `XEP-0421` Occupant IDs | P0 | Planned | |
 | `XEP-0333` Displayed Markers + `XEP-0085` Chat States | P1 | Planned | |
 | `XEP-0308` Last Message Correction (edits) | P1 | Planned | |
 | `XEP-0424` Message Retraction | P1 | Planned | |
-| `XEP-0444` Message Reactions + `XEP-0461` Message Replies | P1 | Planned | Custom Smack providers |
+| `XEP-0444` Message Reactions + `XEP-0461` Message Replies | P1 | In Progress | Custom XML builders tested & wired in `XmppSession` (M3) |
 | `XEP-0393` Message Styling (bold/italic/strike/code/quote) | P2 | Planned | |
-| `XEP-0166`/`0167`/`0176`/`0353` Jingle 1:1 A/V calls + Telecom | P1 | Planned | In-app via `stream-webrtc-android 1.3.10` |
+| `XEP-0166`/`0167`/`0176`/`0353` Jingle 1:1 A/V calls + Telecom | P1 | In Progress | `XmppJingleCallController` + Telecom scaffold (M3) |
 | `XEP-0234` Jingle File Transfer | P2 | Planned | |
 | `XEP-0272` MUJI group calls / `XEP-0482` Call Invites | P2 | Planned | Shared WebRTC stack |
 | `XEP-0357` Push Notifications (optional UnifiedPush) | P2 | Planned | Optional enhancer only |
@@ -89,16 +89,16 @@
 
 | Feature | Priority | Status | Notes |
 | --- | --- | --- | --- |
-| Password login & OAuth2/OIDC SSO via Custom Tabs (`MSC3861`) | P0 | Planned | `matrix-rust-sdk 2026.12.22` |
-| Simplified Sliding Sync (`MSC4186`) room list & live sync | P0 | Planned | |
-| 1:1 & room text messaging, optimistic send, pagination | P0 | Planned | |
-| E2EE (`vodozemac` Olm/Megolm) enabled by default in DMs & private rooms | P0 | Planned | |
+| Password login & OAuth2/OIDC SSO via Custom Tabs (`MSC3861`) | P0 | In Progress | `sdk-android 26.12.17` login/restore + Custom Tab button (M3) |
+| Simplified Sliding Sync (`MSC4186`) room list & live sync | P0 | In Progress | `SyncService` + `roomListService` wired (M3) |
+| 1:1 & room text messaging, optimistic send, pagination | P0 | In Progress | `Timeline` send/reply/paginate + downgrade guard (M3) |
+| E2EE (`vodozemac` Olm/Megolm) enabled by default in DMs & private rooms | P0 | In Progress | Built into `sdk-android 26.12.17` + strict guard (M3) |
 | Cross-signing, Secret Storage / Recovery Key Backup (`SSSS`), SAS Emoji & QR verification | P0 | Planned | |
-| Replies, reactions, edits, redactions, read receipts, typing indicators | P1 | Planned | |
+| Replies, reactions, edits, redactions, read receipts, typing indicators | P1 | In Progress | Wired in `MatrixSession.performAction` (M3) |
 | Encrypted attachments, images, video, voice messages | P0 | Planned | |
 | Matrix Spaces hierarchy & room moderation/power levels | P1 | Planned | Protocol-native extension UI |
 | Threads (`MSC3440`) & Polls | P1 | Planned | |
-| In-app MatrixRTC (`MSC4143` + `MSC4195` LiveKit E2EE) 1:1 & group A/V calls | P1 | Planned | `livekit-android 2.32.0` (or `element-call` if AGPL) — **NO external Element Call / Jitsi app** |
+| In-app MatrixRTC (`MSC4143` + `MSC4195` LiveKit E2EE) 1:1 & group A/V calls | P1 | In Progress | `livekit-android 2.32.0` + `E2EEOptions` + Telecom (M3) |
 | Matrix Push Gateway registration (optional UnifiedPush) | P2 | Planned | Optional enhancer only |
 | Embedded HTML widgets / third-party iframe integrations | Won't | Won't | Security/sandbox scope & often point to external hosted apps (e.g., Jitsi); native calls replace call widgets |
 

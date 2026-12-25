@@ -9,6 +9,9 @@ import com.birmessenger.core.telecom.telecomModule
 import com.birmessenger.feature.contacts.contactsFeatureModule
 import com.birmessenger.feature.conversation.conversationFeatureModule
 import com.birmessenger.feature.inbox.inboxFeatureModule
+import com.birmessenger.feature.onboarding.onboardingFeatureModule
+import com.birmessenger.protocol.matrix.matrixProtocolModule
+import com.birmessenger.protocol.xmpp.xmppProtocolModule
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
 import org.koin.core.module.dsl.viewModelOf
@@ -30,9 +33,12 @@ class BirMessengerApplication : Application() {
                 databaseModule,
                 serviceModule,
                 telecomModule,
+                matrixProtocolModule,
+                xmppProtocolModule,
                 inboxFeatureModule,
                 contactsFeatureModule,
                 conversationFeatureModule,
+                onboardingFeatureModule,
                 appModule,
             )
         }

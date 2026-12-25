@@ -248,7 +248,15 @@ class DemoSandboxSeeder(
     )
 
     private suspend fun seedConversationsAndMessages(ctx: SeedContext) {
-        val (identityId, aliceId, bobId, accMatrix, accXmpp, accEmail, accIrc, pfx, now) = ctx
+        val identityId = ctx.identityId
+        val aliceId = ctx.aliceId
+        val bobId = ctx.bobId
+        val accMatrix = ctx.accMatrix
+        val accXmpp = ctx.accXmpp
+        val accEmail = ctx.accEmail
+        val accIrc = ctx.accIrc
+        val pfx = ctx.pfx
+        val now = ctx.now
         val convAliceMx =
             Conversation(
                 id = ConversationId("demo-c-a-mx-$pfx"),

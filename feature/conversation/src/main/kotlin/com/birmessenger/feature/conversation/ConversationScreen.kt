@@ -62,6 +62,9 @@ import com.birmessenger.core.model.Person
 import com.birmessenger.core.model.PersonAddress
 import com.birmessenger.core.model.PersonId
 import com.birmessenger.core.model.SecurityLevel
+import com.birmessenger.core.protocol.SendRequest
+import com.birmessenger.core.protocol.SendResult
+import com.birmessenger.core.service.ConnectionCoordinator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -113,6 +116,7 @@ class ConversationViewModel(
     private val conversationRepository: ConversationRepository,
     private val peopleRepository: PeopleRepository,
     private val accountRepository: AccountRepository,
+    private val connectionCoordinator: ConnectionCoordinator,
 ) : ViewModel() {
     private val target = MutableStateFlow<ConversationTarget?>(null)
     private val threadFilter = MutableStateFlow<ConversationId?>(null)
@@ -220,6 +224,7 @@ class ConversationViewModel(
         if (person == null) {
             val conv = state.threads.firstOrNull() ?: return
             viewModelScope.launch {
+                val liveSession = connectionCoordinator.activeSession(conv.accountId)
                 val msg =
                     conversationRepository.recordOutgoingMessage(
                         conversationId = conv.id,
@@ -227,9 +232,33 @@ class ConversationViewModel(
                         senderDisplayName = "You",
                         bodyText = text,
                         securityLevel = conv.encryptionLevel,
-                        status = MessageStatus.SENT,
+                        status = if (liveSession != null) MessageStatus.SENDING else MessageStatus.SENT,
                     )
-                if (msg != null) {
+                if (msg != null && liveSession != null) {
+                    when (
+                        val result =
+                            liveSession.sendMessage(
+                                SendRequest(
+                                    localMessageId = msg.id,
+                                    conversationId = conv.id,
+                                    nativeTarget = conv.nativeConversationId,
+                                    bodyText = text,
+                                    minimumSecurityLevel = conv.encryptionLevel,
+                                ),
+                            )
+                    ) {
+                        is SendResult.Sent -> conversationRepository.updateMessageStatus(msg.id, MessageStatus.SENT)
+                        is SendResult.Failed -> {
+                            conversationRepository.updateMessageStatus(msg.id, MessageStatus.FAILED, result.code)
+                            statusNotice.value =
+                                if (result.encryptionUnavailable) {
+                                    "Blocked downgrade: ${result.message}"
+                                } else {
+                                    "Send failed: ${result.message}"
+                                }
+                        }
+                    }
+                } else if (msg != null) {
                     conversationRepository.updateMessageStatus(msg.id, MessageStatus.DELIVERED)
                 }
             }
@@ -338,6 +367,7 @@ class ConversationViewModel(
                     conversationRepository.upsertConversation(created)
                     created.id
                 }
+            val liveSession = connectionCoordinator.activeSession(address.accountId)
             val msg =
                 conversationRepository.recordOutgoingMessage(
                     conversationId = convId,
@@ -345,12 +375,41 @@ class ConversationViewModel(
                     senderDisplayName = "You",
                     bodyText = bodyText,
                     securityLevel = securityLevel,
-                    status = MessageStatus.SENT,
+                    status = if (liveSession != null) MessageStatus.SENDING else MessageStatus.SENT,
                 )
-            if (msg != null) {
-                conversationRepository.updateMessageStatus(msg.id, MessageStatus.DELIVERED)
+            if (msg != null && liveSession != null) {
+                when (
+                    val result =
+                        liveSession.sendMessage(
+                            SendRequest(
+                                localMessageId = msg.id,
+                                conversationId = convId,
+                                nativeTarget = address.nativeAddress,
+                                bodyText = bodyText,
+                                minimumSecurityLevel = securityLevel,
+                            ),
+                        )
+                ) {
+                    is SendResult.Sent -> {
+                        conversationRepository.updateMessageStatus(msg.id, MessageStatus.SENT)
+                        statusNotice.value = notice
+                    }
+                    is SendResult.Failed -> {
+                        conversationRepository.updateMessageStatus(msg.id, MessageStatus.FAILED, result.code)
+                        statusNotice.value =
+                            if (result.encryptionUnavailable) {
+                                "Blocked downgrade: ${result.message}"
+                            } else {
+                                "Send failed: ${result.message}"
+                            }
+                    }
+                }
+            } else {
+                if (msg != null) {
+                    conversationRepository.updateMessageStatus(msg.id, MessageStatus.DELIVERED)
+                }
+                statusNotice.value = notice
             }
-            statusNotice.value = notice
         }
     }
 

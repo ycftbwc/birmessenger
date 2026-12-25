@@ -73,6 +73,8 @@ import com.birmessenger.feature.contacts.PersonDetailScreen
 import com.birmessenger.feature.conversation.ConversationScreen
 import com.birmessenger.feature.conversation.ConversationTarget
 import com.birmessenger.feature.inbox.InboxScreen
+import com.birmessenger.feature.onboarding.AccountsScreen
+import com.birmessenger.feature.onboarding.AddAccountScreen
 import org.koin.androidx.compose.koinViewModel
 
 private sealed interface DetailRoute {
@@ -87,6 +89,10 @@ private sealed interface DetailRoute {
     data class DirectConversation(
         val conversationId: ConversationId,
     ) : DetailRoute
+
+    data object Accounts : DetailRoute
+
+    data object AddAccount : DetailRoute
 }
 
 class MainActivity : ComponentActivity() {
@@ -132,6 +138,17 @@ private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
                     target = ConversationTarget.SingleConversation(activeIdentity.id, route.conversationId),
                     onBack = { activeRoute = null },
                     onOpenPersonDetail = { activeRoute = DetailRoute.PersonDetail(it) },
+                )
+            DetailRoute.Accounts ->
+                AccountsScreen(
+                    identityId = activeIdentity.id,
+                    onBack = { activeRoute = null },
+                    onAddAccount = { activeRoute = DetailRoute.AddAccount },
+                )
+            DetailRoute.AddAccount ->
+                AddAccountScreen(
+                    identityId = activeIdentity.id,
+                    onBack = { activeRoute = DetailRoute.Accounts },
                 )
             null -> Unit
         }
@@ -207,6 +224,7 @@ private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
                             onOpenPerson = { activeRoute = DetailRoute.PersonChat(it) },
                             onOpenConversation = { activeRoute = DetailRoute.DirectConversation(it) },
                             onLoadDemoSandbox = viewModel::loadDemoSandbox,
+                            onAddAccount = { activeRoute = DetailRoute.AddAccount },
                         )
                     ShellTab.PEOPLE ->
                         PeopleScreen(
@@ -218,6 +236,7 @@ private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
                         SettingsTab(
                             state = state,
                             onManageIdentities = { showIdentitySheet = true },
+                            onOpenAccounts = { activeRoute = DetailRoute.Accounts },
                             onStartService = { ConnectionForegroundService.start(context) },
                             onStopService = { ConnectionForegroundService.stop(context) },
                             onSelectDistributor = viewModel::selectUnifiedPushDistributor,
@@ -287,6 +306,7 @@ private fun CallsPlaceholder() {
 private fun SettingsTab(
     state: AppShellUiState,
     onManageIdentities: () -> Unit,
+    onOpenAccounts: () -> Unit,
     onStartService: () -> Unit,
     onStopService: () -> Unit,
     onSelectDistributor: (String?) -> Unit,
@@ -308,8 +328,13 @@ private fun SettingsTab(
             ) {
                 Text(stringResource(R.string.identities_title), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.identities_subtitle), style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = onManageIdentities) {
-                    Text(stringResource(R.string.switch_identity))
+                Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
+                    OutlinedButton(onClick = onManageIdentities) {
+                        Text(stringResource(R.string.switch_identity))
+                    }
+                    OutlinedButton(onClick = onOpenAccounts) {
+                        Text("Accounts & Onboarding")
+                    }
                 }
             }
         }

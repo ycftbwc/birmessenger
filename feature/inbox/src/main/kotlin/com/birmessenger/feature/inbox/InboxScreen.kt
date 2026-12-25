@@ -205,6 +205,7 @@ fun InboxScreen(
     onOpenPerson: (PersonId) -> Unit,
     onOpenConversation: (ConversationId) -> Unit,
     onLoadDemoSandbox: () -> Unit,
+    onAddAccount: () -> Unit = {},
     viewModel: InboxViewModel = koinViewModel(),
 ) {
     LaunchedEffect(identityId) { viewModel.bindIdentity(identityId) }
@@ -238,8 +239,13 @@ fun InboxScreen(
                     title = "No conversations match",
                     body = "Load the local M2 sandbox to explore unified person timelines and downgrade guards.",
                     action = {
-                        OutlinedButton(onClick = onLoadDemoSandbox) {
-                            Text("Load demo sandbox")
+                        Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
+                            OutlinedButton(onClick = onAddAccount) {
+                                Text("Add account")
+                            }
+                            OutlinedButton(onClick = onLoadDemoSandbox) {
+                                Text("Load demo sandbox")
+                            }
                         }
                     },
                 )

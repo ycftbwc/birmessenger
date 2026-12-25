@@ -23,8 +23,8 @@ android {
         applicationId = "com.birmessenger.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0-m2"
+        versionCode = 4
+        versionName = "0.4.0-m3"
 
         if (!isReleaseAbiMode) {
             ndk {
@@ -93,6 +93,9 @@ android {
                     "META-INF/NOTICE*",
                     "META-INF/*.kotlin_module",
                     "META-INF/*.version",
+                    "META-INF/INDEX.LIST",
+                    "META-INF/AL2.0",
+                    "META-INF/LGPL2.1",
                     "DebugProbesKt.bin",
                     "org/bouncycastle/**",
                 )
@@ -123,9 +126,12 @@ dependencies {
     implementation(projects.core.domain)
     implementation(projects.core.telecom)
     implementation(projects.protocol.fake)
+    implementation(projects.protocol.matrix)
+    implementation(projects.protocol.xmpp)
     implementation(projects.feature.inbox)
     implementation(projects.feature.contacts)
     implementation(projects.feature.conversation)
+    implementation(projects.feature.onboarding)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
