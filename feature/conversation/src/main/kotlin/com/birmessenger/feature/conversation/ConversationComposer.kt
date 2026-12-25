@@ -84,15 +84,15 @@ internal fun ConversationComposer(
             )
         }
         if (protocol == ProtocolType.EMAIL) {
+            val emailState = EmailFieldsState(emailSubject, emailCc, emailBcc, pgpMode)
             EmailComposerFields(
-                subject = emailSubject,
-                cc = emailCc,
-                bcc = emailBcc,
-                pgpMode = pgpMode,
-                onSubject = { emailSubject = it },
-                onCc = { emailCc = it },
-                onBcc = { emailBcc = it },
-                onPgpMode = { pgpMode = it },
+                fields = emailState,
+                onChange = { next ->
+                    emailSubject = next.subject
+                    emailCc = next.cc
+                    emailBcc = next.bcc
+                    pgpMode = next.pgpMode
+                },
             )
         }
         if (protocol == ProtocolType.SMS) {
@@ -203,36 +203,37 @@ private fun ComposerInputRow(
     }
 }
 
+private data class EmailFieldsState(
+    val subject: String,
+    val cc: String,
+    val bcc: String,
+    val pgpMode: String,
+)
+
 @Composable
 private fun EmailComposerFields(
-    subject: String,
-    cc: String,
-    bcc: String,
-    pgpMode: String,
-    onSubject: (String) -> Unit,
-    onCc: (String) -> Unit,
-    onBcc: (String) -> Unit,
-    onPgpMode: (String) -> Unit,
+    fields: EmailFieldsState,
+    onChange: (EmailFieldsState) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
         OutlinedTextField(
-            value = subject,
-            onValueChange = onSubject,
+            value = fields.subject,
+            onValueChange = { onChange(fields.copy(subject = it)) },
             label = { Text("Subject") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
             OutlinedTextField(
-                value = cc,
-                onValueChange = onCc,
+                value = fields.cc,
+                onValueChange = { onChange(fields.copy(cc = it)) },
                 label = { Text("Cc") },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
             OutlinedTextField(
-                value = bcc,
-                onValueChange = onBcc,
+                value = fields.bcc,
+                onValueChange = { onChange(fields.copy(bcc = it)) },
                 label = { Text("Bcc") },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
@@ -240,7 +241,11 @@ private fun EmailComposerFields(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
             listOf("PGP_MIME", "INLINE", "NONE").forEach { mode ->
-                FilterChip(selected = pgpMode == mode, onClick = { onPgpMode(mode) }, label = { Text(mode) })
+                FilterChip(
+                    selected = fields.pgpMode == mode,
+                    onClick = { onChange(fields.copy(pgpMode = mode)) },
+                    label = { Text(mode) },
+                )
             }
         }
     }

@@ -47,7 +47,6 @@ class SmsProtocolPlugin(
         SmsSession(
             context = context.applicationContext,
             account = account,
-            host = host,
             clock = clock,
             dispatchers = dispatchers,
             appLockPreferences = appLockPreferences,

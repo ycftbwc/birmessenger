@@ -50,7 +50,7 @@ class EmailTests {
 
     @Test
     fun encodesWkdZBase32AndRoundTripsSmimeCms() {
-        val sha1 = MessageDigest.getInstance("SHA-1").digest("joe".toByteArray(Charsets.UTF_8))
+        val sha1 = MessageDigest.getInstance("SHA-1").digest("joe.doe".toByteArray(Charsets.UTF_8))
         assertEquals("iy9q119eutrkn8s1mk4r39qejnbu3n5q", EmailCryptoExtensions.encodeWkdZBase32(sha1))
         val wkdUrl = EmailCryptoExtensions.buildWkdUrl("Joe.Doe@Example.ORG")
         assertTrue(wkdUrl!!.startsWith("https://example.org/.well-known/openpgpkey/hu/"))

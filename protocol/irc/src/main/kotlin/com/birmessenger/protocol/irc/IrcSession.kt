@@ -121,7 +121,11 @@ class IrcSession(
                 saslPassword =
                     host.readSecret("irc_saslPassword_${account.id.value}")
                         ?: host.readSecret(account.secretRef ?: "")
-                autoJoinList = cfg.autoJoinChannels.split(',').map { it.trim() }.filter(IrcAddressValidator::isChannel)
+                autoJoinList =
+                    cfg.autoJoinChannels
+                        .split(',')
+                        .map { it.trim() }
+                        .filter(IrcAddressValidator::isChannel)
 
                 val factory =
                     if (useSaslExternal) {
@@ -314,7 +318,12 @@ class IrcSession(
                 val matches =
                     IrcHighlightMatcher.completeNick(
                         prefix = action.params["prefix"].orEmpty(),
-                        members = channelTracker.snapshot(channel).members.values.map { it.nick },
+                        members =
+                            channelTracker
+                                .snapshot(channel)
+                                .members
+                                .values
+                                .map { it.nick },
                     )
                 ActionResult.Ok(mapOf("nicks" to matches.joinToString(",")))
             }

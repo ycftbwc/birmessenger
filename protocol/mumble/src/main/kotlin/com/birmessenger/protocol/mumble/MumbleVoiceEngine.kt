@@ -127,7 +127,7 @@ class MumbleVoiceEngine(
                 val frameBytes = ConcentusOpusCodec.DEFAULT_FRAME_SIZE * 2
                 val minBuf =
                     AudioRecord.getMinBufferSize(
-                        ConcentusOpusCodec.SAMPLE_RATE_HZ,
+                        ConcentusOpusCodec.DEFAULT_SAMPLE_RATE,
                         AudioFormat.CHANNEL_IN_MONO,
                         AudioFormat.ENCODING_PCM_16BIT,
                     )
@@ -135,7 +135,7 @@ class MumbleVoiceEngine(
                     runCatching {
                         AudioRecord(
                             MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                            ConcentusOpusCodec.SAMPLE_RATE_HZ,
+                            ConcentusOpusCodec.DEFAULT_SAMPLE_RATE,
                             AudioFormat.CHANNEL_IN_MONO,
                             AudioFormat.ENCODING_PCM_16BIT,
                             maxOf(minBuf, frameBytes * 2),
@@ -212,16 +212,28 @@ class MumbleVoiceEngine(
                 posZ = if (includePos) z else null,
             )
         val activeCrypto = crypto
-        val addr = serverAddress
-        val sock = udpSocket
-        if (!useTcpTunnel && activeCrypto != null && addr != null && sock != null) {
-            incrementNonce(clientNonce)
-            val sealed = activeCrypto.encrypt(rawPacket, clientNonce)
-            val dp = DatagramPacket(sealed, sealed.size, addr, serverPort)
-            runCatching { sock.send(dp) }.onFailure { useTcpTunnel = true }
+        if (!useTcpTunnel && activeCrypto != null) {
+            if (!sendUdpPacket(activeCrypto, serverAddress, udpSocket, rawPacket)) {
+                onSendTcpTunnel(rawPacket)
+            }
         } else {
             onSendTcpTunnel(rawPacket)
         }
+    }
+
+    private fun sendUdpPacket(
+        activeCrypto: MumbleOcb2Aes128,
+        addr: InetAddress?,
+        sock: DatagramSocket?,
+        rawPacket: ByteArray,
+    ): Boolean {
+        if (addr == null || sock == null) return false
+        incrementNonce(clientNonce)
+        val sealed = activeCrypto.encrypt(rawPacket, clientNonce)
+        val dp = DatagramPacket(sealed, sealed.size, addr, serverPort)
+        val sent = runCatching { sock.send(dp) }.isSuccess
+        if (!sent) useTcpTunnel = true
+        return sent
     }
 
     private fun startUdpReceiver() {
@@ -252,7 +264,7 @@ class MumbleVoiceEngine(
         if (audioTrack != null) return
         val minOut =
             AudioTrack.getMinBufferSize(
-                ConcentusOpusCodec.SAMPLE_RATE_HZ,
+                ConcentusOpusCodec.DEFAULT_SAMPLE_RATE,
                 AudioFormat.CHANNEL_OUT_STEREO,
                 AudioFormat.ENCODING_PCM_16BIT,
             )
@@ -269,7 +281,7 @@ class MumbleVoiceEngine(
                     AudioFormat
                         .Builder()
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(ConcentusOpusCodec.SAMPLE_RATE_HZ)
+                        .setSampleRate(ConcentusOpusCodec.DEFAULT_SAMPLE_RATE)
                         .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                         .build(),
                 ).setBufferSizeInBytes(maxOf(minOut, ConcentusOpusCodec.DEFAULT_FRAME_SIZE * 4))

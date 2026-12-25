@@ -203,22 +203,26 @@ class DeltaChatSession(
         val id = dcAccountId ?: return ActionResult.Error("OFFLINE", "Delta Chat core not connected")
         return withContext(dispatchers.io) {
             when (action) {
-                is ProtocolAction.MarkRead -> callWithMsgId(id, action.nativeMessageId) { mid ->
-                    val ids = buildJsonArray { add(JsonPrimitive(mid)) }
-                    rpcClient.call("markseen_msgs", listOf(JsonPrimitive(id), ids))
-                }
-                is ProtocolAction.React -> callWithMsgId(id, action.nativeMessageId) { mid ->
-                    val emojis = buildJsonArray { add(JsonPrimitive(action.emoji)) }
-                    rpcClient.call("send_reaction", listOf(JsonPrimitive(id), JsonPrimitive(mid), emojis))
-                }
-                is ProtocolAction.Retract -> callWithMsgId(id, action.nativeMessageId) { mid ->
-                    val ids = buildJsonArray { add(JsonPrimitive(mid)) }
-                    rpcClient.call("delete_messages", listOf(JsonPrimitive(id), ids))
-                }
-                is ProtocolAction.Edit -> callWithMsgId(id, action.nativeMessageId) { mid ->
-                    val params = listOf(JsonPrimitive(id), JsonPrimitive(mid), JsonPrimitive(action.newBodyText))
-                    rpcClient.call("send_edit_request", params)
-                }
+                is ProtocolAction.MarkRead ->
+                    callWithMsgId(action.nativeMessageId) { mid ->
+                        val ids = buildJsonArray { add(JsonPrimitive(mid)) }
+                        rpcClient.call("markseen_msgs", listOf(JsonPrimitive(id), ids))
+                    }
+                is ProtocolAction.React ->
+                    callWithMsgId(action.nativeMessageId) { mid ->
+                        val emojis = buildJsonArray { add(JsonPrimitive(action.emoji)) }
+                        rpcClient.call("send_reaction", listOf(JsonPrimitive(id), JsonPrimitive(mid), emojis))
+                    }
+                is ProtocolAction.Retract ->
+                    callWithMsgId(action.nativeMessageId) { mid ->
+                        val ids = buildJsonArray { add(JsonPrimitive(mid)) }
+                        rpcClient.call("delete_messages", listOf(JsonPrimitive(id), ids))
+                    }
+                is ProtocolAction.Edit ->
+                    callWithMsgId(action.nativeMessageId) { mid ->
+                        val params = listOf(JsonPrimitive(id), JsonPrimitive(mid), JsonPrimitive(action.newBodyText))
+                        rpcClient.call("send_edit_request", params)
+                    }
                 is ProtocolAction.Custom -> handleCustomAction(id, action)
                 else -> ActionResult.Error("UNSUPPORTED_ACTION", "Unsupported Delta Chat action")
             }
@@ -340,7 +344,6 @@ class DeltaChatSession(
         )
 
     private suspend fun callWithMsgId(
-        id: Int,
         rawId: String,
         block: suspend (Int) -> Result<kotlinx.serialization.json.JsonElement?>,
     ): ActionResult {
@@ -358,7 +361,11 @@ class DeltaChatSession(
         cfg: DeltaChatAccountConfig,
     ) {
         val isConfigured =
-            rpcClient.call("is_configured", listOf(JsonPrimitive(id))).getOrNull()?.jsonPrimitive?.content == "true"
+            rpcClient
+                .call("is_configured", listOf(JsonPrimitive(id)))
+                .getOrNull()
+                ?.jsonPrimitive
+                ?.content == "true"
         if (isConfigured) return
         val uri = cfg.setupUri.trim()
         if (uri.isNotEmpty()) {
@@ -387,14 +394,16 @@ class DeltaChatSession(
             val info =
                 rpcClient
                     .call("get_basic_chat_info", listOf(JsonPrimitive(dcAccId), JsonPrimitive(chatId)))
-                    .getOrNull()?.jsonObject ?: return@forEach
+                    .getOrNull()
+                    ?.jsonObject ?: return@forEach
             val title = info["name"]?.jsonPrimitive?.content ?: "Chat $chatId"
             val chatType = info["chatType"]?.jsonPrimitive?.content.orEmpty()
-            val kind = if (chatType.contains("Group", true) || chatType.contains("Broadcast", true)) {
-                ConversationKind.GROUP
-            } else {
-                ConversationKind.DIRECT
-            }
+            val kind =
+                if (chatType.contains("Group", true) || chatType.contains("Broadcast", true)) {
+                    ConversationKind.GROUP
+                } else {
+                    ConversationKind.DIRECT
+                }
             _events.tryEmit(
                 ProtocolEvent.ConversationUpserted(
                     Conversation(
@@ -427,9 +436,19 @@ class DeltaChatSession(
 
     private suspend fun ensureRpcAccount(): Int {
         val existing =
-            rpcClient.call("get_all_account_ids").getOrNull()?.jsonArray?.firstOrNull()?.jsonPrimitive?.intOrNull
+            rpcClient
+                .call("get_all_account_ids")
+                .getOrNull()
+                ?.jsonArray
+                ?.firstOrNull()
+                ?.jsonPrimitive
+                ?.intOrNull
         if (existing != null) return existing
-        return rpcClient.call("add_account").getOrThrow()?.jsonPrimitive?.intOrNull
+        return rpcClient
+            .call("add_account")
+            .getOrThrow()
+            ?.jsonPrimitive
+            ?.intOrNull
             ?: error("Delta Chat failed to allocate account id")
     }
 
@@ -438,8 +457,10 @@ class DeltaChatSession(
         chatId: Int,
     ): SecurityLevel {
         val obj =
-            rpcClient.call("get_basic_chat_info", listOf(JsonPrimitive(dcAccId), JsonPrimitive(chatId)))
-                .getOrNull()?.jsonObject ?: return SecurityLevel.TRANSPORT_TLS
+            rpcClient
+                .call("get_basic_chat_info", listOf(JsonPrimitive(dcAccId), JsonPrimitive(chatId)))
+                .getOrNull()
+                ?.jsonObject ?: return SecurityLevel.TRANSPORT_TLS
         val isProtected = obj["isProtected"]?.jsonPrimitive?.content == "true"
         val isEncrypted = obj["isEncrypted"]?.jsonPrimitive?.content == "true"
         return when {
@@ -455,8 +476,10 @@ class DeltaChatSession(
         conversationId: ConversationId,
     ): Message? {
         val obj =
-            rpcClient.call("get_message", listOf(JsonPrimitive(dcAccId), JsonPrimitive(msgId)))
-                .getOrNull()?.jsonObject ?: return null
+            rpcClient
+                .call("get_message", listOf(JsonPrimitive(dcAccId), JsonPrimitive(msgId)))
+                .getOrNull()
+                ?.jsonObject ?: return null
         val text = obj["text"]?.jsonPrimitive?.content.orEmpty()
         if (obj["isInfo"]?.jsonPrimitive?.content == "true" || text.isBlank()) return null
         val fromId = obj["fromId"]?.jsonPrimitive?.intOrNull ?: 0

@@ -340,14 +340,18 @@ class MatrixSession(
                         null,
                         ImageInfo(null, null, mime, size, null, null, null, null),
                     )
-                mime.startsWith("audio/") && request.attachmentDurationMs != null ->
-                    timeline.sendVoiceMessage(
-                        params,
-                        AudioInfo(Duration.ofMillis(request.attachmentDurationMs), size, mime),
-                        emptyList(),
-                    )
-                mime.startsWith("audio/") ->
-                    timeline.sendAudio(params, AudioInfo(null, size, mime))
+                mime.startsWith("audio/") -> {
+                    val durationMs = request.attachmentDurationMs
+                    if (durationMs != null) {
+                        timeline.sendVoiceMessage(
+                            params,
+                            AudioInfo(Duration.ofMillis(durationMs), size, mime),
+                            emptyList(),
+                        )
+                    } else {
+                        timeline.sendAudio(params, AudioInfo(null, size, mime))
+                    }
+                }
                 else -> timeline.sendFile(params, FileInfo(mime, size, null, null))
             }
         handle.join()
@@ -421,7 +425,11 @@ class MatrixSession(
             "create_poll" -> {
                 val room = activeClient.getRoom(action.params["room_id"].orEmpty()) ?: return roomNotFound("room")
                 val answers =
-                    action.params["answers"].orEmpty().split('|').map { it.trim() }.filter { it.isNotEmpty() }
+                    action.params["answers"]
+                        .orEmpty()
+                        .split('|')
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
                 getOrOpenTimeline(room).createPoll(action.params["question"].orEmpty(), answers, 1u, PollKind.DISCLOSED)
                 ActionResult.Ok()
             }

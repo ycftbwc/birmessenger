@@ -17,8 +17,10 @@ import org.bouncycastle.cms.KeyTransRecipientInformation
 import org.bouncycastle.cms.jcajce.JceCMSContentEncryptorBuilder
 import org.bouncycastle.cms.jcajce.JceKeyTransEnvelopedRecipient
 import org.bouncycastle.cms.jcajce.JceKeyTransRecipientInfoGenerator
+import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.math.BigInteger
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
@@ -46,6 +48,7 @@ object EmailCryptoExtensions {
     private const val Z32_MASK = 0x1F
     private const val DAY_MS = 24L * 60L * 60L * 1000L
     private const val YEAR_MS = 365L * DAY_MS
+    private val bcProvider = BouncyCastleProvider()
 
     fun buildPgpMimeEncryptedMessage(
         session: Session,
@@ -75,15 +78,36 @@ object EmailCryptoExtensions {
             setRecipients(jakarta.mail.Message.RecipientType.TO, InternetAddress.parse(to))
             this.subject = subject
             setContent(multipart)
+            saveChanges()
         }
     }
 
     fun extractPgpMimeArmoredPayload(message: MimeMessage): String? {
         val mp = message.content as? MimeMultipart ?: return null
-        if (!message.contentType.lowercase().contains("application/pgp-encrypted")) return null
+        val isEncrypted =
+            message.contentType
+                .lowercase()
+                .contains("application/pgp-encrypted") ||
+                mp.contentType
+                    .lowercase()
+                    .contains("application/pgp-encrypted")
+        if (!isEncrypted) return null
         for (i in 0 until mp.count) {
             val part = mp.getBodyPart(i)
-            val txt = runCatching { part.content?.toString() }.getOrNull().orEmpty()
+            val txt =
+                when (val content = runCatching { part.content }.getOrNull()) {
+                    is String -> content
+                    is InputStream ->
+                        content
+                            .bufferedReader(Charsets.UTF_8)
+                            .use { it.readText() }
+                    else ->
+                        runCatching {
+                            part.inputStream
+                                .bufferedReader(Charsets.UTF_8)
+                                .use { it.readText() }
+                        }.getOrDefault("")
+                }
             if (txt.contains("BEGIN PGP MESSAGE")) return txt
         }
         return null
@@ -109,8 +133,14 @@ object EmailCryptoExtensions {
                 subject,
                 pair.public,
             )
-        val signer = JcaContentSignerBuilder("SHA256withRSA").build(pair.private)
-        val cert = JcaX509CertificateConverter().getCertificate(builder.build(signer))
+        val signer =
+            JcaContentSignerBuilder("SHA256withRSA")
+                .setProvider(bcProvider)
+                .build(pair.private)
+        val cert =
+            JcaX509CertificateConverter()
+                .setProvider(bcProvider)
+                .getCertificate(builder.build(signer))
         return cert to pair.private
     }
 
@@ -119,8 +149,14 @@ object EmailCryptoExtensions {
         recipientCert: X509Certificate,
     ): ByteArray {
         val gen = CMSEnvelopedDataGenerator()
-        gen.addRecipientInfoGenerator(JceKeyTransRecipientInfoGenerator(recipientCert))
-        val encryptor = JceCMSContentEncryptorBuilder(CMSAlgorithm.AES256_CBC).build()
+        gen.addRecipientInfoGenerator(
+            JceKeyTransRecipientInfoGenerator(recipientCert)
+                .setProvider(bcProvider),
+        )
+        val encryptor =
+            JceCMSContentEncryptorBuilder(CMSAlgorithm.AES256_CBC)
+                .setProvider(bcProvider)
+                .build()
         val data = gen.generate(org.bouncycastle.cms.CMSProcessableByteArray(plaintext), encryptor)
         return data.encoded
     }
@@ -133,7 +169,10 @@ object EmailCryptoExtensions {
         val recipient =
             enveloped.recipientInfos.recipients.firstOrNull() as? KeyTransRecipientInformation
                 ?: error("No S/MIME recipient info")
-        return recipient.getContent(JceKeyTransEnvelopedRecipient(privateKey))
+        val decryptor =
+            JceKeyTransEnvelopedRecipient(privateKey)
+                .setProvider(bcProvider)
+        return recipient.getContent(decryptor)
     }
 
     fun encodeWkdZBase32(bytes: ByteArray): String {
@@ -175,7 +214,12 @@ object EmailCryptoExtensions {
         client: OkHttpClient = OkHttpClient(),
     ): Result<String> =
         runCatching {
-            val req = Request.Builder().url(url).get().build()
+            val req =
+                Request
+                    .Builder()
+                    .url(url)
+                    .get()
+                    .build()
             client.newCall(req).execute().use { resp ->
                 check(resp.isSuccessful) { "Keyserver HTTP ${resp.code}" }
                 val bytes = resp.body.bytes()
@@ -183,7 +227,12 @@ object EmailCryptoExtensions {
                 if (text.contains("BEGIN PGP PUBLIC KEY BLOCK")) {
                     text
                 } else {
-                    val b64 = Base64.getEncoder().encodeToString(bytes).chunked(ARMOR_LINE_LEN).joinToString("\n")
+                    val b64 =
+                        Base64
+                            .getEncoder()
+                            .encodeToString(bytes)
+                            .chunked(ARMOR_LINE_LEN)
+                            .joinToString("\n")
                     "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n$b64\n-----END PGP PUBLIC KEY BLOCK-----"
                 }
             }

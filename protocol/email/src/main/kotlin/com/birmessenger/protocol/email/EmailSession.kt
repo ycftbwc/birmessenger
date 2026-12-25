@@ -240,7 +240,7 @@ class EmailSession(
             ?: handleKeyAction(action)
             ?: ActionResult.Error("UNSUPPORTED_ACTION", "Unknown Email action: ${action.actionId}")
 
-    private fun handleFolderAndFlagAction(action: ProtocolAction.Custom): ActionResult? =
+    private suspend fun handleFolderAndFlagAction(action: ProtocolAction.Custom): ActionResult? =
         when (action.actionId) {
             "list_folders" -> listFolders()
             "select_folder" -> {
@@ -385,7 +385,11 @@ class EmailSession(
         mail: MailMessage,
         conversationId: ConversationId,
     ): Message {
-        val sender = mail.from?.firstOrNull()?.toString().orEmpty()
+        val sender =
+            mail.from
+                ?.firstOrNull()
+                ?.toString()
+                .orEmpty()
         cacheAutocryptHeader(sender, mail.getHeader("Autocrypt")?.firstOrNull())
         EmailCryptoExtensions.parseAutocryptGossipHeaders(mail.getHeader("Autocrypt-Gossip")).forEach { g ->
             peerAutocryptKeys[g.addr.lowercase()] = g.toArmoredKeyBlock()
@@ -427,7 +431,7 @@ class EmailSession(
         )
     }
 
-    private fun listFolders(): ActionResult {
+    private suspend fun listFolders(): ActionResult {
         val activeJmap = jmapSession
         if (activeJmap != null) {
             val secret = readCredential().orEmpty()

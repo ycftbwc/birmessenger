@@ -143,7 +143,11 @@ class WapPushDeliverReceiver : BroadcastReceiver() {
         if (intent.action != Telephony.Sms.Intents.WAP_PUSH_DELIVER_ACTION) return
         val pdu = intent.getByteArrayExtra("data") ?: return
         val parsed = runCatching { PduParser(pdu, false).parse() }.getOrNull()
-        val sender = parsed?.from?.string?.takeIf { it.isNotBlank() } ?: "mms"
+        val sender =
+            parsed
+                ?.from
+                ?.string
+                ?.takeIf { it.isNotBlank() } ?: "mms"
         val text =
             parsed?.let { runCatching { MmsTextExtractor.extractTextFromPdu(it) }.getOrNull() }
                 ?.takeIf { it.isNotBlank() }

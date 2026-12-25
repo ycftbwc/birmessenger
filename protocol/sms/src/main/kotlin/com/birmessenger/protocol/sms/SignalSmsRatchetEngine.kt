@@ -161,8 +161,7 @@ class FileSignalProtocolStore private constructor(
     }
 
     @Synchronized
-    override fun loadSignedPreKey(signedPreKeyId: Int): SignedPreKeyRecord =
-        delegate.loadSignedPreKey(signedPreKeyId)
+    override fun loadSignedPreKey(signedPreKeyId: Int): SignedPreKeyRecord = delegate.loadSignedPreKey(signedPreKeyId)
 
     @Synchronized
     override fun loadSignedPreKeys(): List<SignedPreKeyRecord> = delegate.loadSignedPreKeys()
@@ -178,8 +177,7 @@ class FileSignalProtocolStore private constructor(
     }
 
     @Synchronized
-    override fun containsSignedPreKey(signedPreKeyId: Int): Boolean =
-        delegate.containsSignedPreKey(signedPreKeyId)
+    override fun containsSignedPreKey(signedPreKeyId: Int): Boolean = delegate.containsSignedPreKey(signedPreKeyId)
 
     @Synchronized
     override fun removeSignedPreKey(signedPreKeyId: Int) {

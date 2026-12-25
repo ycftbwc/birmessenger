@@ -26,7 +26,6 @@ import com.birmessenger.core.model.MessageStatus
 import com.birmessenger.core.model.Person
 import com.birmessenger.core.model.PersonAddress
 import com.birmessenger.core.model.PersonId
-import com.birmessenger.core.model.ProtocolType
 import com.birmessenger.core.model.Reaction
 import com.birmessenger.core.model.SecurityLevel
 import com.birmessenger.core.protocol.ActionResult
@@ -355,7 +354,7 @@ class ConversationViewModel(
                     senderDisplayName = "You",
                     bodyText = bodyText,
                     securityLevel = conv.encryptionLevel,
-                    status = MessageStatus.QUEUED,
+                    status = MessageStatus.SENDING,
                 ) ?: return@launch
             val payload =
                 OutboxPayload(
@@ -622,7 +621,7 @@ class ConversationViewModel(
             when {
                 attach.mimeType.startsWith("image/") -> AttachmentKind.IMAGE
                 attach.mimeType.startsWith("video/") -> AttachmentKind.VIDEO
-                attach.mimeType.startsWith("audio/") && attach.durationMs != null -> AttachmentKind.VOICE_NOTE
+                attach.mimeType.startsWith("audio/") && attach.durationMs != null -> AttachmentKind.VOICE
                 attach.mimeType.startsWith("audio/") -> AttachmentKind.AUDIO
                 else -> AttachmentKind.FILE
             }

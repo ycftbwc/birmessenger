@@ -451,7 +451,9 @@ class BinarySmsChunkBuffer {
         parts.remove(key)
         val size = (0 until total).sumOf { map[it]?.size ?: 0 }
         val out = ByteBuffer.allocate(size)
-        (0 until total).forEach { i -> map[i]?.let(out::put) }
+        for (i in 0 until total) {
+            map[i]?.let(out::put)
+        }
         return AssembledBinaryFrame(type, out.array())
     }
 

@@ -265,11 +265,14 @@ class SipSession(
             }
             "call_history" -> {
                 val logs =
-                    core?.callLogs?.take(MAX_HISTORY_LOGS)?.joinToString("\n") { log ->
-                        val from = log.fromAddress.asStringUriOnly()
-                        val to = log.toAddress.asStringUriOnly()
-                        "${log.dir} $from -> $to (${log.duration}s)"
-                    }.orEmpty()
+                    core
+                        ?.callLogs
+                        ?.take(MAX_HISTORY_LOGS)
+                        ?.joinToString("\n") { log ->
+                            val from = log.fromAddress.asStringUriOnly()
+                            val to = log.toAddress.asStringUriOnly()
+                            "${log.dir} $from -> $to (${log.duration}s)"
+                        }.orEmpty()
                 ActionResult.Ok(mapOf("history" to logs))
             }
             else -> null
@@ -326,7 +329,11 @@ class SipSession(
         }
         linphoneCore.natPolicy = nat
 
-        val preferred = cfg.codecPriority.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        val preferred =
+            cfg.codecPriority
+                .split(',')
+                .map { it.trim().lowercase() }
+                .filter { it.isNotEmpty() }
         if (preferred.isNotEmpty()) {
             linphoneCore.audioPayloadTypes.forEach { pt ->
                 pt.enable(pt.mimeType.lowercase() in preferred)

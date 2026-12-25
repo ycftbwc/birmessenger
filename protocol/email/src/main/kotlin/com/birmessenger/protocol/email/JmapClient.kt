@@ -51,13 +51,23 @@ class JmapClient(
         runCatching {
             val trimmed = baseUrl.trimEnd('/')
             val url = if (trimmed.endsWith("/.well-known/jmap")) trimmed else "$trimmed/.well-known/jmap"
-            val request = Request.Builder().url(url).header("Authorization", authHeader).get().build()
+            val request =
+                Request
+                    .Builder()
+                    .url(url)
+                    .header("Authorization", authHeader)
+                    .get()
+                    .build()
             httpClient.newCall(request).execute().use { resp ->
                 check(resp.isSuccessful) { "JMAP discovery HTTP ${resp.code}" }
                 val obj = json.parseToJsonElement(resp.body.string()).jsonObject
                 val apiUrl = obj["apiUrl"]?.jsonPrimitive?.content ?: error("Missing JMAP apiUrl")
                 val accountId =
-                    obj["primaryAccounts"]?.jsonObject?.get(CAP_MAIL)?.jsonPrimitive?.content
+                    obj["primaryAccounts"]
+                        ?.jsonObject
+                        ?.get(CAP_MAIL)
+                        ?.jsonPrimitive
+                        ?.content
                         ?: error("Missing JMAP mail primaryAccount")
                 val eventSource = obj["eventSourceUrl"]?.jsonPrimitive?.content
                 JmapSessionInfo(apiUrl = apiUrl, primaryAccountId = accountId, eventSourceUrl = eventSource)
@@ -109,8 +119,16 @@ class JmapClient(
                     )
                 }
             val obj = postJmap(session.apiUrl, authHeader, wrapCall("Email/query", args))
-            obj["methodResponses"]?.jsonArray?.firstOrNull()?.jsonArray?.getOrNull(1)?.jsonObject
-                ?.get("ids")?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
+            obj["methodResponses"]
+                ?.jsonArray
+                ?.firstOrNull()
+                ?.jsonArray
+                ?.getOrNull(1)
+                ?.jsonObject
+                ?.get("ids")
+                ?.jsonArray
+                ?.map { it.jsonPrimitive.content }
+                .orEmpty()
         }
 
     fun getEmails(
@@ -132,7 +150,14 @@ class JmapClient(
                 val o = el.jsonObject
                 val id = o["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
                 val from =
-                    o["from"]?.jsonArray?.firstOrNull()?.jsonObject?.get("email")?.jsonPrimitive?.content.orEmpty()
+                    o["from"]
+                        ?.jsonArray
+                        ?.firstOrNull()
+                        ?.jsonObject
+                        ?.get("email")
+                        ?.jsonPrimitive
+                        ?.content
+                        .orEmpty()
                 JmapEmailSummary(
                     id = id,
                     subject = o["subject"]?.jsonPrimitive?.content.orEmpty(),
@@ -186,8 +211,14 @@ class JmapClient(
         }
 
     private fun extractList(obj: JsonObject): JsonArray =
-        obj["methodResponses"]?.jsonArray?.firstOrNull()?.jsonArray?.getOrNull(1)?.jsonObject
-            ?.get("list")?.jsonArray ?: JsonArray(emptyList())
+        obj["methodResponses"]
+            ?.jsonArray
+            ?.firstOrNull()
+            ?.jsonArray
+            ?.getOrNull(1)
+            ?.jsonObject
+            ?.get("list")
+            ?.jsonArray ?: JsonArray(emptyList())
 
     private fun postJmap(
         apiUrl: String,
@@ -195,7 +226,8 @@ class JmapClient(
         payload: JsonObject,
     ): JsonObject {
         val request =
-            Request.Builder()
+            Request
+                .Builder()
                 .url(apiUrl)
                 .header("Authorization", authHeader)
                 .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))

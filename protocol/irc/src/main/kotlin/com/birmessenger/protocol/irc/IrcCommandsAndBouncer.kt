@@ -232,8 +232,7 @@ data class IrcChannelState(
 class IrcChannelTracker {
     private val channels = ConcurrentHashMap<String, IrcChannelState>()
 
-    fun snapshot(channel: String): IrcChannelState =
-        channels[channel.lowercase()] ?: IrcChannelState(name = channel)
+    fun snapshot(channel: String): IrcChannelState = channels[channel.lowercase()] ?: IrcChannelState(name = channel)
 
     fun setTopic(
         channel: String,

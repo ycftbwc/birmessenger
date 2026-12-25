@@ -26,7 +26,6 @@ import com.birmessenger.core.protocol.HistoryPage
 import com.birmessenger.core.protocol.HistoryScope
 import com.birmessenger.core.protocol.ProtocolAction
 import com.birmessenger.core.protocol.ProtocolEvent
-import com.birmessenger.core.protocol.ProtocolHost
 import com.birmessenger.core.protocol.ProtocolSession
 import com.birmessenger.core.protocol.SendRequest
 import com.birmessenger.core.protocol.SendResult
@@ -60,7 +59,6 @@ import com.klinker.android.send_message.Message as MmsMessage
 class SmsSession(
     private val context: Context,
     private val account: Account,
-    private val host: ProtocolHost,
     private val clock: AppClock,
     private val dispatchers: AppDispatchers,
     private val appLockPreferences: AppLockPreferences? = null,
@@ -292,7 +290,12 @@ class SmsSession(
             else -> {
                 val divided = manager.divideMessage(request.bodyText)
                 val sentIntents = ArrayList(divided.indices.map { if (it == divided.lastIndex) sentPi else null })
-                val delivIntents = ArrayList(divided.indices.map { if (it == divided.lastIndex) delivPi else null })
+                val delivIntents =
+                    ArrayList(
+                        divided.indices.map {
+                            if (it == divided.lastIndex) delivPi else null
+                        },
+                    )
                 manager.sendMultipartTextMessage(request.nativeTarget, null, divided, sentIntents, delivIntents)
                 SendResult.Sent("sms_pt_${request.localMessageId.value}", clock.nowMs(), SecurityLevel.PLAINTEXT)
             }
@@ -305,7 +308,11 @@ class SmsSession(
         encryptAttachment: Boolean,
         subId: Int?,
     ): SendResult {
-        val recipients = request.nativeTarget.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val recipients =
+            request.nativeTarget
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
         val settings =
             Settings().apply {
                 useSystemSending = true
@@ -342,9 +349,10 @@ class SmsSession(
         when (event) {
             is IncomingSmsEvent.Text -> if (!isBlocked(event.sender)) handleIncomingText(event, engine)
             is IncomingSmsEvent.Binary -> if (!isBlocked(event.sender)) handleIncomingBinary(event, engine)
-            is IncomingSmsEvent.Mms -> if (!isBlocked(event.sender)) {
-                emitIncoming(event.sender, event.body, event.timestampMs, SecurityLevel.PLAINTEXT)
-            }
+            is IncomingSmsEvent.Mms ->
+                if (!isBlocked(event.sender)) {
+                    emitIncoming(event.sender, event.body, event.timestampMs, SecurityLevel.PLAINTEXT)
+                }
             is IncomingSmsEvent.DeliveryStatus -> {
                 val st = if (event.ok) MessageStatus.DELIVERED else MessageStatus.FAILED
                 _events.tryEmit(ProtocolEvent.MessageStatusUpdated(MessageId(event.messageId), st))
@@ -445,11 +453,12 @@ class SmsSession(
                                 accountId = account.id,
                                 protocol = ProtocolType.SMS,
                                 nativeMessageId = id.toString(),
-                                direction = if (type == SMS_TYPE_SENT) {
-                                    MessageDirection.OUTGOING
-                                } else {
-                                    MessageDirection.INCOMING
-                                },
+                                direction =
+                                    if (type == SMS_TYPE_SENT) {
+                                        MessageDirection.OUTGOING
+                                    } else {
+                                        MessageDirection.INCOMING
+                                    },
                                 senderAddress = addr,
                                 senderDisplayName = addr,
                                 bodyText = body,

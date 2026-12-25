@@ -186,7 +186,12 @@ object MumbleWireCodec {
         out.write(encodeMumbleVarint(opusFrame.size.toLong()))
         out.write(opusFrame)
         if (posX != null && posY != null && posZ != null) {
-            val buf = ByteBuffer.allocate(12).putFloat(posX).putFloat(posY).putFloat(posZ)
+            val buf =
+                ByteBuffer
+                    .allocate(12)
+                    .putFloat(posX)
+                    .putFloat(posY)
+                    .putFloat(posZ)
             out.write(buf.array())
         }
         return out.toByteArray()

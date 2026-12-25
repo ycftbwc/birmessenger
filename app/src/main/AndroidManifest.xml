@@ -116,19 +116,7 @@
             android:exported="false" />
 
         <receiver
-            android:name="com.klinker.android.send_message.SentReceiver"
-            android:exported="false" />
-
-        <receiver
-            android:name="com.klinker.android.send_message.DeliveredReceiver"
-            android:exported="false" />
-
-        <receiver
             android:name="com.klinker.android.send_message.MmsSentReceiver"
-            android:exported="false" />
-
-        <receiver
-            android:name="com.klinker.android.send_message.MmsReceivedReceiver"
             android:exported="false" />
 
         <service

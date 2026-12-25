@@ -50,7 +50,6 @@ internal fun ProtocolExtensionDialog(
                     ProtocolType.DELTA_CHAT -> DeltaChatExtensionTools(onAction)
                     ProtocolType.MUMBLE -> MumbleExtensionTools(onAction)
                     ProtocolType.SIP -> SipExtensionTools(onAction)
-                    ProtocolType.FAKE -> Text("Fake sandbox provider active for local testing.")
                 }
             }
         },

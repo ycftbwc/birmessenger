@@ -227,7 +227,11 @@ class XmppSession(
             val messages =
                 query.messages.mapNotNull { m ->
                     val body = m.body ?: return@mapNotNull null
-                    val from = m.from?.asBareJid()?.toString().orEmpty()
+                    val from =
+                        m.from
+                            ?.asBareJid()
+                            ?.toString()
+                            .orEmpty()
                     val isOut = from == XmppJidValidator.toBareJid(account.address)
                     Message(
                         id = MessageId("xm_${account.id.value}_${m.stanzaId ?: clock.nowMs()}"),
@@ -483,7 +487,13 @@ class XmppSession(
                 .builder("displayed", XmppCustomXeps.NS_CHAT_MARKERS)
                 .addAttribute("id", msgId)
                 .build()
-        conn.sendStanza(StanzaBuilder.buildMessage().to(JidCreate.bareFrom(toStr)).addExtension(ext).build())
+        conn.sendStanza(
+            StanzaBuilder
+                .buildMessage()
+                .to(JidCreate.bareFrom(toStr))
+                .addExtension(ext)
+                .build(),
+        )
         return ActionResult.Ok()
     }
 
@@ -528,7 +538,13 @@ class XmppSession(
                 .builder("retract", XmppCustomXeps.NS_RETRACT)
                 .addAttribute("id", msgId)
                 .build()
-        conn.sendStanza(StanzaBuilder.buildMessage().to(JidCreate.bareFrom(toStr)).addExtension(ext).build())
+        conn.sendStanza(
+            StanzaBuilder
+                .buildMessage()
+                .to(JidCreate.bareFrom(toStr))
+                .addExtension(ext)
+                .build(),
+        )
         return ActionResult.Ok()
     }
 
@@ -601,7 +617,11 @@ class XmppSession(
                     decryptedMessage: OmemoMessage.Received,
                 ) {
                     val body = decryptedMessage.body ?: return
-                    val sender = stanza.from?.asBareJid()?.toString().orEmpty()
+                    val sender =
+                        stanza.from
+                            ?.asBareJid()
+                            ?.toString()
+                            .orEmpty()
                     val id = stanza.stanzaId ?: clock.nowMs().toString()
                     emitIncoming(sender, id, body, SecurityLevel.E2EE_UNVERIFIED)
                 }
@@ -613,7 +633,11 @@ class XmppSession(
                     decryptedCarbonCopy: OmemoMessage.Received,
                 ) {
                     val body = decryptedCarbonCopy.body ?: return
-                    val sender = carbonCopy.from?.asBareJid()?.toString().orEmpty()
+                    val sender =
+                        carbonCopy.from
+                            ?.asBareJid()
+                            ?.toString()
+                            .orEmpty()
                     val id = carbonCopy.stanzaId ?: clock.nowMs().toString()
                     emitIncoming(sender, id, body, SecurityLevel.E2EE_UNVERIFIED)
                 }
