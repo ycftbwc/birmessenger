@@ -80,21 +80,21 @@ jobs:
 
       - name: Check, test, lint, and build Debug + Release APKs
         run: >
-          gradle ktlintCheck detekt testDebugUnitTest :app:lintDebug
+          gradle ktlintCheck detekt test testDebugUnitTest :app:lintDebug
           :app:assembleDebug :app:assembleRelease
           -PabiMode=${{ steps.abi.outputs.mode }}
           --parallel --build-cache --continue --stacktrace
 
       - name: Record APK sizes in summary
         run: |
-          {
-            echo "## BirMessenger Build Summary (`abiMode=${{ steps.abi.outputs.mode }}`)"
-            find app/build/outputs/apk -name "*.apk" | sort | while read -r apk; do
-              bytes=$(stat -c%s "$apk")
-              mb=$(awk "BEGIN { printf "%.2f", $bytes / 1048576 }")
-              echo "- `$(basename "$apk")`: **${mb} MB** (${bytes} bytes)"
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
+          python3 - "${{ steps.abi.outputs.mode }}" <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import pathlib, sys
+          mode = sys.argv[1]
+          print(f"## BirMessenger Build Summary (`abiMode={mode}`)")
+          for apk in sorted(pathlib.Path("app/build/outputs/apk").rglob("*.apk")):
+              b = apk.stat().st_size
+              print(f"- `{apk.name}`: **{b / 1048576:.2f} MB** ({b} bytes)")
+          PY
 
       - name: Upload Debug APK artifacts
         uses: actions/upload-artifact@v4
