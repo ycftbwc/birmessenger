@@ -77,7 +77,7 @@ fun IdentityAvatar(
     val initials =
         displayName
             .trim()
-            .split(Regex("\s+"))
+            .split(Regex("\\s+"))
             .filter { it.isNotEmpty() }
             .take(2)
             .joinToString("") { it.first().uppercase() }

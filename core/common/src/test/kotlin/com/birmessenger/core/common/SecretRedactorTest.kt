@@ -18,9 +18,7 @@ class SecretRedactorTest {
 
     @Test
     fun `redacts PEM private key blocks`() {
-        val raw = "key=-----BEGIN PRIVATE KEY-----
-MIIEvAIBADAN
------END PRIVATE KEY----- ok"
+        val raw = "key=-----BEGIN PRIVATE KEY-----\nMIIEvAIBADAN\n-----END PRIVATE KEY----- ok"
         val sanitized = SecretRedactor.redact(raw)
         assertFalse(sanitized.contains("MIIEvAIBADAN"))
         assertTrue(sanitized.contains("[REDACTED"))
