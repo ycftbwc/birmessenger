@@ -1,7 +1,7 @@
 package com.birmessenger.app
 
-import android.os.Bundle
 import android.net.Uri
+import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -139,41 +139,14 @@ private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
             }
         }
     val activeIdentity = state.activeIdentity
+    val currentRoute = activeRoute
 
-    if (activeRoute != null && activeIdentity != null) {
-        when (val route = activeRoute) {
-            is DetailRoute.PersonDetail ->
-                PersonDetailScreen(
-                    identityId = activeIdentity.id,
-                    personId = route.personId,
-                    onBack = { activeRoute = null },
-                    onOpenChat = { activeRoute = DetailRoute.PersonChat(it) },
-                )
-            is DetailRoute.PersonChat ->
-                ConversationScreen(
-                    target = ConversationTarget.UnifiedPerson(activeIdentity.id, route.personId),
-                    onBack = { activeRoute = null },
-                    onOpenPersonDetail = { activeRoute = DetailRoute.PersonDetail(it) },
-                )
-            is DetailRoute.DirectConversation ->
-                ConversationScreen(
-                    target = ConversationTarget.SingleConversation(activeIdentity.id, route.conversationId),
-                    onBack = { activeRoute = null },
-                    onOpenPersonDetail = { activeRoute = DetailRoute.PersonDetail(it) },
-                )
-            DetailRoute.Accounts ->
-                AccountsScreen(
-                    identityId = activeIdentity.id,
-                    onBack = { activeRoute = null },
-                    onAddAccount = { activeRoute = DetailRoute.AddAccount },
-                )
-            DetailRoute.AddAccount ->
-                AddAccountScreen(
-                    identityId = activeIdentity.id,
-                    onBack = { activeRoute = DetailRoute.Accounts },
-                )
-            null -> Unit
-        }
+    if (currentRoute != null && activeIdentity != null) {
+        DetailRouteHost(
+            activeIdentity = activeIdentity,
+            route = currentRoute,
+            onNavigate = { activeRoute = it },
+        )
         return
     }
 
@@ -205,32 +178,10 @@ private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
             )
         },
         bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = state.selectedTab == ShellTab.INBOX,
-                    onClick = { viewModel.selectTab(ShellTab.INBOX) },
-                    icon = { Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null) },
-                    label = { Text(stringResource(R.string.nav_inbox)) },
-                )
-                NavigationBarItem(
-                    selected = state.selectedTab == ShellTab.PEOPLE,
-                    onClick = { viewModel.selectTab(ShellTab.PEOPLE) },
-                    icon = { Icon(Icons.Outlined.PeopleOutline, contentDescription = null) },
-                    label = { Text(stringResource(R.string.nav_people)) },
-                )
-                NavigationBarItem(
-                    selected = state.selectedTab == ShellTab.CALLS,
-                    onClick = { viewModel.selectTab(ShellTab.CALLS) },
-                    icon = { Icon(Icons.Outlined.Call, contentDescription = null) },
-                    label = { Text(stringResource(R.string.nav_calls)) },
-                )
-                NavigationBarItem(
-                    selected = state.selectedTab == ShellTab.SETTINGS,
-                    onClick = { viewModel.selectTab(ShellTab.SETTINGS) },
-                    icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
-                    label = { Text(stringResource(R.string.nav_settings)) },
-                )
-            }
+            ShellNavigationBar(
+                selectedTab = state.selectedTab,
+                onSelectTab = viewModel::selectTab,
+            )
         },
     ) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
@@ -305,33 +256,24 @@ private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
         )
     }
 
-    pendingBackupExportUri?.let { uri ->
-        BackupPassphraseDialog(
-            title = "Export Encrypted Backup (.birmbak)",
-            confirmLabel = "Export",
-            onDismiss = { pendingBackupExportUri = null },
-            onConfirm = { pass ->
-                pendingBackupExportUri = null
-                scope.launch {
-                    viewModel.exportBackupBytes(pass).onSuccess { bytes ->
-                        runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }
-                    }
+    BackupDialogs(
+        pendingExportUri = pendingBackupExportUri,
+        pendingImportBytes = pendingBackupImportBytes,
+        onDismissExport = { pendingBackupExportUri = null },
+        onDismissImport = { pendingBackupImportBytes = null },
+        onConfirmExport = { uri, pass ->
+            pendingBackupExportUri = null
+            scope.launch {
+                viewModel.exportBackupBytes(pass).onSuccess { bytes ->
+                    runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }
                 }
-            },
-        )
-    }
-
-    pendingBackupImportBytes?.let { bytes ->
-        BackupPassphraseDialog(
-            title = "Restore Encrypted Backup (.birmbak)",
-            confirmLabel = "Restore",
-            onDismiss = { pendingBackupImportBytes = null },
-            onConfirm = { pass ->
-                pendingBackupImportBytes = null
-                viewModel.importBackupBytes(bytes, pass)
-            },
-        )
-    }
+            }
+        },
+        onConfirmImport = { bytes, pass ->
+            pendingBackupImportBytes = null
+            viewModel.importBackupBytes(bytes, pass)
+        },
+    )
 
     renamingIdentity?.let { target ->
         IdentityNameDialog(
@@ -343,6 +285,107 @@ private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
                 viewModel.renameIdentity(target.id, it)
                 renamingIdentity = null
             },
+        )
+    }
+}
+
+@Composable
+private fun DetailRouteHost(
+    activeIdentity: Identity,
+    route: DetailRoute,
+    onNavigate: (DetailRoute?) -> Unit,
+) {
+    when (route) {
+        is DetailRoute.PersonDetail ->
+            PersonDetailScreen(
+                identityId = activeIdentity.id,
+                personId = route.personId,
+                onBack = { onNavigate(null) },
+                onOpenChat = { onNavigate(DetailRoute.PersonChat(it)) },
+            )
+        is DetailRoute.PersonChat ->
+            ConversationScreen(
+                target = ConversationTarget.UnifiedPerson(activeIdentity.id, route.personId),
+                onBack = { onNavigate(null) },
+                onOpenPersonDetail = { onNavigate(DetailRoute.PersonDetail(it)) },
+            )
+        is DetailRoute.DirectConversation ->
+            ConversationScreen(
+                target = ConversationTarget.SingleConversation(activeIdentity.id, route.conversationId),
+                onBack = { onNavigate(null) },
+                onOpenPersonDetail = { onNavigate(DetailRoute.PersonDetail(it)) },
+            )
+        DetailRoute.Accounts ->
+            AccountsScreen(
+                identityId = activeIdentity.id,
+                onBack = { onNavigate(null) },
+                onAddAccount = { onNavigate(DetailRoute.AddAccount) },
+            )
+        DetailRoute.AddAccount ->
+            AddAccountScreen(
+                identityId = activeIdentity.id,
+                onBack = { onNavigate(DetailRoute.Accounts) },
+            )
+    }
+}
+
+@Composable
+private fun ShellNavigationBar(
+    selectedTab: ShellTab,
+    onSelectTab: (ShellTab) -> Unit,
+) {
+    NavigationBar {
+        NavigationBarItem(
+            selected = selectedTab == ShellTab.INBOX,
+            onClick = { onSelectTab(ShellTab.INBOX) },
+            icon = { Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null) },
+            label = { Text(stringResource(R.string.nav_inbox)) },
+        )
+        NavigationBarItem(
+            selected = selectedTab == ShellTab.PEOPLE,
+            onClick = { onSelectTab(ShellTab.PEOPLE) },
+            icon = { Icon(Icons.Outlined.PeopleOutline, contentDescription = null) },
+            label = { Text(stringResource(R.string.nav_people)) },
+        )
+        NavigationBarItem(
+            selected = selectedTab == ShellTab.CALLS,
+            onClick = { onSelectTab(ShellTab.CALLS) },
+            icon = { Icon(Icons.Outlined.Call, contentDescription = null) },
+            label = { Text(stringResource(R.string.nav_calls)) },
+        )
+        NavigationBarItem(
+            selected = selectedTab == ShellTab.SETTINGS,
+            onClick = { onSelectTab(ShellTab.SETTINGS) },
+            icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
+            label = { Text(stringResource(R.string.nav_settings)) },
+        )
+    }
+}
+
+@Composable
+private fun BackupDialogs(
+    pendingExportUri: Uri?,
+    pendingImportBytes: ByteArray?,
+    onDismissExport: () -> Unit,
+    onDismissImport: () -> Unit,
+    onConfirmExport: (Uri, String) -> Unit,
+    onConfirmImport: (ByteArray, String) -> Unit,
+) {
+    pendingExportUri?.let { uri ->
+        BackupPassphraseDialog(
+            title = "Export Encrypted Backup (.birmbak)",
+            confirmLabel = "Export",
+            onDismiss = onDismissExport,
+            onConfirm = { pass -> onConfirmExport(uri, pass) },
+        )
+    }
+
+    pendingImportBytes?.let { bytes ->
+        BackupPassphraseDialog(
+            title = "Restore Encrypted Backup (.birmbak)",
+            confirmLabel = "Restore",
+            onDismiss = onDismissImport,
+            onConfirm = { pass -> onConfirmImport(bytes, pass) },
         )
     }
 }

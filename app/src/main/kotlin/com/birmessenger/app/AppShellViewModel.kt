@@ -171,7 +171,7 @@ class AppShellViewModel(
                     .onSuccess { summary ->
                         backupStatus.value =
                             "Restored ${summary.identities} identities, " +
-                                "${summary.people} people, ${summary.messages} messages."
+                            "${summary.people} people, ${summary.messages} messages."
                     }.onFailure { err ->
                         backupStatus.value = "Restore failed: ${err.message}"
                     }

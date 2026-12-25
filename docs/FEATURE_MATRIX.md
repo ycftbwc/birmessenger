@@ -1,6 +1,6 @@
 # BirMessenger — Feature Matrix
 
-> Snapshot: **2026-12-25** (Pre-code M0 baseline). Updated continuously as milestones M1–M5 land.
+> Snapshot: **2026-12-25** (`v0.1.0`, M0–M5 code complete). Core, serialization, static checks, lint, and R8 release packaging verified on CI; live-server & physical-device E2E testing pending.
 
 ## Legend
 - **Priority:** `P0` = Core vertical slice (must ship), `P1` = Important parity feature, `P2` = Nice-to-have, `Won't` = Infeasible / legally blocked / non-self-contained (with explicit reason).
@@ -22,16 +22,16 @@
 | Unknown sender -> "New person" / "Add to existing person" + manual merge/split | P1 | Done | M2: lossless transactional merge/split + sheet |
 | Optional local-only Android Contacts import (permission-gated) | P1 | Done | M2: runtime `READ_CONTACTS` local name import |
 | Unified inbox filters (identity, group, protocol, unread) & instant FTS search | P0 | Done | M2: `InboxScreen` + `FtsQuerySanitizer` + FTS4 |
-| Optimistic sending, skeleton loading, offline/error states | P0 | Planned | M1/M2 |
-| Material 3 dynamic color, light/dark, TalkBack, font scaling, i18n strings | P0 | Planned | M1/M5 |
-| Notifications with inline reply & mark-read | P1 | Planned | M2/M5 |
+| Optimistic sending, skeleton loading, offline/error states | P0 | Done | M1/M2: optimistic local message insert, `SkeletonConversationList`, `OfflineStatusBanner` |
+| Material 3 dynamic color, light/dark, TalkBack, font scaling, i18n strings | P0 | In Progress | M1/M5: M3 dynamic color/light/dark/resources/contentDescriptions; full i18n & TalkBack device audit pending |
+| Notifications with inline reply & mark-read | P1 | In Progress | M5: `MessageNotificationManager` + `RemoteInput` `InlineReplyReceiver` wired; mark-read action & device verification pending |
 | Media picker, camera, voice messages, share-sheet target | P1 | Planned | M3/M5 |
 | SQLCipher DB + Android Keystore key wrapping + no cloud backup | P0 | Done | M1: `sqlcipher-android 4.22.0` + `KeystoreKeyManager` + `allowBackup=false` |
-| Encrypted local `.birmbak` backup/export/import (Argon2id + AES-256-GCM) | P1 | Planned | M5 |
+| Encrypted local `.birmbak` backup/export/import (Argon2id + AES-256-GCM) | P1 | Done | M5: `BackupManager` + SAF export/restore UI + `BackupPayloadTest`; excludes Keystore secrets |
 | Self-contained `ConnectionForegroundService` + Doze/NetworkCallback + WorkManager | P0 | Done | M1: `remoteMessaging|phoneCall|microphone` FGS + `AdaptiveKeepalivePolicy` |
 | Optional UnifiedPush wake-up enhancement (zero hard dependency) | P2 | In Progress | M1: opt-in `UnifiedPushController` (`3.3.6`); protocol push hooks in M3/M4 |
 | Optional biometric/PIN app lock & `FLAG_SECURE` | P2 | Planned | M5 |
-| Guided in-app onboarding for every protocol (zero external app prompts) | P0 | Planned | M2–M4 |
+| Guided in-app onboarding for every protocol (zero external app prompts) | P0 | Done | M3–M5: `:feature:onboarding` schema-driven forms for all 8 protocols + Custom Tabs OAuth2 + Settings `ROLE_SMS` opt-in |
 
 ---
 
@@ -166,7 +166,7 @@
 
 | Feature | Priority | Status | Notes |
 | --- | --- | --- | --- |
-| Android Default SMS App Role (`RoleManager.ROLE_SMS` / API 26–28 intent) + 4 required components | P0 | In Progress | All 4 components + `DefaultSmsRoleHelper` wired (M4b) |
+| Android Default SMS App Role (`RoleManager.ROLE_SMS` / API 26–28 intent) + 4 required components | P0 | In Progress | All 4 components + `DefaultSmsRoleHelper` wired (M4b) + Settings `ROLE_SMS` opt-in card (M5) |
 | Send/receive plain SMS (single & multipart, delivery/sent reports, multi-SIM) | P0 | Planned | `SmsManager` |
 | Paginated import/sync of existing `content://sms` & `content://mms` threads | P0 | Planned | |
 | MMS send/receive (group MMS, images, APN config) | P1 | Planned | `FossifyOrg/mmslib` (Apache-2.0) |
