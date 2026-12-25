@@ -47,3 +47,4 @@
 -dontwarn org.eclipse.angus.**
 -dontwarn org.graalvm.**
 -dontwarn javax.security.sasl.**
+-dontwarn org.slf4j.impl.StaticLoggerBinder

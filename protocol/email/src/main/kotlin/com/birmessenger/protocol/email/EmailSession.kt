@@ -219,7 +219,11 @@ class EmailSession(
                     val mapped =
                         msgs.mapNotNull { mail ->
                             val rawBody = mail.content?.toString().orEmpty()
-                            val sender = mail.from?.firstOrNull()?.toString().orEmpty()
+                            val sender =
+                                mail.from
+                                    ?.firstOrNull()
+                                    ?.toString()
+                                    .orEmpty()
                             cacheAutocryptHeader(sender, mail.getHeader("Autocrypt")?.firstOrNull())
                             val decrypted = maybeDecrypt(rawBody)
                             val sanitized = EmailHtmlSanitizer.sanitize(decrypted.plaintext, allowRemoteImages = false)

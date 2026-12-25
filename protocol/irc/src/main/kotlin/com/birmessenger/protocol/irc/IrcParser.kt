@@ -32,18 +32,8 @@ object IrcMessageParser {
         if (rest.startsWith('@')) {
             val sp = rest.indexOf(' ')
             if (sp == -1) return null
-            val tagPart = rest.substring(1, sp)
+            tags.putAll(parseTags(rest.substring(1, sp)))
             rest = rest.substring(sp + 1).trimStart(' ')
-            tagPart.split(';').forEach { entry ->
-                if (entry.isNotEmpty()) {
-                    val eq = entry.indexOf('=')
-                    if (eq == -1) {
-                        tags[entry] = ""
-                    } else {
-                        tags[entry.substring(0, eq)] = unescapeTagValue(entry.substring(eq + 1))
-                    }
-                }
-            }
         }
         var prefix: String? = null
         if (rest.startsWith(':')) {
@@ -68,6 +58,19 @@ object IrcMessageParser {
         params.addAll(tokens.drop(1))
         if (trailing != null) params.add(trailing)
         return IrcMessage(tags = tags, prefix = prefix, command = command, params = params)
+    }
+
+    private fun parseTags(tagPart: String): Map<String, String> {
+        val tags = mutableMapOf<String, String>()
+        tagPart.split(';').filter { it.isNotEmpty() }.forEach { entry ->
+            val eq = entry.indexOf('=')
+            if (eq == -1) {
+                tags[entry] = ""
+            } else {
+                tags[entry.substring(0, eq)] = unescapeTagValue(entry.substring(eq + 1))
+            }
+        }
+        return tags
     }
 
     fun formatTags(tags: Map<String, String>): String {
@@ -163,22 +166,31 @@ object IrcMultilineSplitter {
             if (rawLine.toByteArray(Charsets.UTF_8).size <= maxUtf8Bytes) {
                 result += rawLine
             } else {
-                var current = StringBuilder()
-                var bytes = 0
-                rawLine.forEach { ch ->
-                    val chBytes = ch.toString().toByteArray(Charsets.UTF_8).size
-                    if (bytes + chBytes > maxUtf8Bytes && current.isNotEmpty()) {
-                        result += current.toString()
-                        current = StringBuilder()
-                        bytes = 0
-                    }
-                    current.append(ch)
-                    bytes += chBytes
-                }
-                if (current.isNotEmpty()) result += current.toString()
+                result.addAll(splitLongLine(rawLine, maxUtf8Bytes))
             }
         }
         return if (result.isEmpty()) listOf("") else result
+    }
+
+    private fun splitLongLine(
+        rawLine: String,
+        maxUtf8Bytes: Int,
+    ): List<String> {
+        val out = mutableListOf<String>()
+        var current = StringBuilder()
+        var bytes = 0
+        rawLine.forEach { ch ->
+            val chBytes = ch.toString().toByteArray(Charsets.UTF_8).size
+            if (bytes + chBytes > maxUtf8Bytes && current.isNotEmpty()) {
+                out += current.toString()
+                current = StringBuilder()
+                bytes = 0
+            }
+            current.append(ch)
+            bytes += chBytes
+        }
+        if (current.isNotEmpty()) out += current.toString()
+        return out
     }
 
     fun buildBatchLines(

@@ -67,9 +67,7 @@ class DeltaChatRpcClient(
                     val reader = BufferedReader(InputStreamReader(proc.inputStream, Charsets.UTF_8))
                     while (isActive) {
                         val line = runCatching { reader.readLine() }.getOrNull() ?: break
-                        val resp = runCatching { json.decodeFromString<RpcResponse>(line) }.getOrNull() ?: continue
-                        val id = resp.id ?: continue
-                        pending.remove(id)?.complete(resp)
+                        handleStdoutLine(line)
                     }
                     failAllPending("Delta Chat RPC process terminated")
                 }
@@ -122,6 +120,12 @@ class DeltaChatRpcClient(
         stdinWriter = null
         process = null
         scope.cancel()
+    }
+
+    private fun handleStdoutLine(line: String) {
+        val resp = runCatching { json.decodeFromString<RpcResponse>(line) }.getOrNull() ?: return
+        val id = resp.id ?: return
+        pending.remove(id)?.complete(resp)
     }
 
     private fun failAllPending(reason: String) {

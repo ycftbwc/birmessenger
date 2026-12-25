@@ -86,7 +86,10 @@ object WebxdcSandboxConfigurator {
                     if (WebxdcSecurityPolicy.isBlockedExternalUrl(url) && !url.startsWith(LOCAL_ORIGIN)) {
                         return blockedResponse()
                     }
-                    val path = request.url.path.orEmpty().ifBlank { "/index.html" }
+                    val path =
+                        request.url.path
+                            .orEmpty()
+                            .ifBlank { "/index.html" }
                     val file = WebxdcSecurityPolicy.resolveSafeAsset(extractedRoot, path) ?: return blockedResponse()
                     val mime = URLConnection.guessContentTypeFromName(file.name) ?: "application/octet-stream"
                     return WebResourceResponse(mime, "UTF-8", FileInputStream(file))

@@ -1,7 +1,7 @@
 package com.birmessenger.protocol.irc
 
-import com.birmessenger.core.common.AppClock
 import com.birmessenger.core.common.AppDispatchers
+import com.birmessenger.core.common.FakeAppClock
 import com.birmessenger.core.model.Account
 import com.birmessenger.core.model.AccountId
 import com.birmessenger.core.model.ConversationId
@@ -91,13 +91,13 @@ class IrcTests {
                                 value: String,
                             ) = Unit
                         },
-                    clock = AppClock { 1000L },
+                    clock = FakeAppClock(1000L),
                     dispatchers =
-                        AppDispatchers(
-                            io = Dispatchers.Unconfined,
-                            default = Dispatchers.Unconfined,
-                            main = Dispatchers.Unconfined,
-                        ),
+                        object : AppDispatchers {
+                            override val io = Dispatchers.Unconfined
+                            override val default = Dispatchers.Unconfined
+                            override val main = Dispatchers.Unconfined
+                        },
                 )
             val result =
                 session.sendMessage(

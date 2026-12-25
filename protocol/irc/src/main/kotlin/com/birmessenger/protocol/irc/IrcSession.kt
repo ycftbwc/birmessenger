@@ -292,8 +292,7 @@ class IrcSession(
     private suspend fun readLoop(reader: BufferedReader) {
         while (scope.isActive) {
             val line = runCatching { reader.readLine() }.getOrNull() ?: break
-            val parsed = IrcMessageParser.parse(line) ?: continue
-            handleIncoming(parsed)
+            IrcMessageParser.parse(line)?.let(::handleIncoming)
         }
         if (_state.value == ConnectionState.ONLINE) {
             updateState(ConnectionState.OFFLINE, "Connection closed")

@@ -10,6 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import kotlin.io.path.createTempDirectory
 
 class DeltaChatTests {
     @Test
@@ -45,7 +46,7 @@ class DeltaChatTests {
         assertTrue(WebxdcSecurityPolicy.isBlockedExternalUrl("http://127.0.0.1:8080/api"))
         assertFalse(WebxdcSecurityPolicy.isBlockedExternalUrl("data:text/plain;base64,QQ=="))
 
-        val dir = createTempDir("webxdc_test")
+        val dir = createTempDirectory("webxdc_test").toFile()
         try {
             val index = File(dir, "index.html").apply { writeText("<h1>ok</h1>") }
             assertNotNull(WebxdcSecurityPolicy.resolveSafeAsset(dir, "/index.html"))

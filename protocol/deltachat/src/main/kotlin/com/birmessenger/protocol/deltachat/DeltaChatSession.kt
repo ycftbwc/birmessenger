@@ -210,8 +210,7 @@ class DeltaChatSession(
                     .call(
                         "get_message_ids",
                         listOf(JsonPrimitive(id), JsonPrimitive(chatId), JsonPrimitive(0), JsonPrimitive(0)),
-                    )
-                    .getOrNull()
+                    ).getOrNull()
                     ?.jsonArray
                     ?.takeLast(scope.limit)
                     .orEmpty()
@@ -344,20 +343,22 @@ class DeltaChatSession(
         eventJob =
             scope.launch {
                 while (isActive && rpcClient.isRunning()) {
-                    val ev = rpcClient.call("get_next_event").getOrNull()?.jsonObject ?: continue
-                    val eventObj = ev["event"]?.jsonObject ?: continue
-                    val kind = eventObj["kind"]?.jsonPrimitive?.content
-                    if (kind == "IncomingMsg") {
-                        val chatId = eventObj["chatId"]?.jsonPrimitive?.intOrNull ?: continue
-                        val msgId = eventObj["msgId"]?.jsonPrimitive?.intOrNull ?: continue
-                        val id = dcAccountId ?: continue
-                        val convId = ConversationId("dc_${account.id.value}_$chatId")
-                        fetchSingleMessage(id, msgId, convId)?.let {
-                            _events.tryEmit(ProtocolEvent.MessageReceived(it))
-                        }
-                    }
+                    pollNextEvent()
                 }
             }
+    }
+
+    private suspend fun pollNextEvent() {
+        val ev = rpcClient.call("get_next_event").getOrNull()?.jsonObject ?: return
+        val eventObj = ev["event"]?.jsonObject ?: return
+        if (eventObj["kind"]?.jsonPrimitive?.content != "IncomingMsg") return
+        val chatId = eventObj["chatId"]?.jsonPrimitive?.intOrNull ?: return
+        val msgId = eventObj["msgId"]?.jsonPrimitive?.intOrNull ?: return
+        val id = dcAccountId ?: return
+        val convId = ConversationId("dc_${account.id.value}_$chatId")
+        fetchSingleMessage(id, msgId, convId)?.let {
+            _events.tryEmit(ProtocolEvent.MessageReceived(it))
+        }
     }
 
     private fun updateState(

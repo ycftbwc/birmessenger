@@ -107,20 +107,24 @@ object EmailHtmlSanitizer {
     ): SanitizedHtmlResult {
         val cleaned = Jsoup.clean(rawHtml, EMAIL_SAFELIST)
         val doc = Jsoup.parseBodyFragment(cleaned)
+        val blocked = if (allowRemoteImages) 0 else stripRemoteImages(doc)
+        return SanitizedHtmlResult(html = doc.body().html(), blockedRemoteImageCount = blocked)
+    }
+
+    private fun stripRemoteImages(doc: org.jsoup.nodes.Document): Int {
         var blocked = 0
-        if (!allowRemoteImages) {
-            doc.select("img[src]").forEach { img ->
-                val src = img.attr("src").trim().lowercase()
-                if (src.startsWith("http://") || src.startsWith("https://")) {
-                    img.removeAttr("src")
-                    img.attr("data-blocked-remote", "true")
-                    if (!img.hasAttr("alt") || img.attr("alt").isBlank()) {
-                        img.attr("alt", "[Remote image blocked]")
-                    }
-                    blocked += 1
+        doc.select("img[src]").forEach { img ->
+            val src = img.attr("src").trim().lowercase()
+            val isRemote = src.startsWith("http://") || src.startsWith("https://")
+            if (isRemote) {
+                img.removeAttr("src")
+                img.attr("data-blocked-remote", "true")
+                if (!img.hasAttr("alt") || img.attr("alt").isBlank()) {
+                    img.attr("alt", "[Remote image blocked]")
                 }
+                blocked += 1
             }
         }
-        return SanitizedHtmlResult(html = doc.body().html(), blockedRemoteImageCount = blocked)
+        return blocked
     }
 }
