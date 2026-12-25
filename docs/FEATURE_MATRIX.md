@@ -13,15 +13,15 @@
 | Feature | Priority | Status | Notes |
 | --- | --- | --- | --- |
 | Multiple isolated identities (name, avatar, accounts, contacts, settings) | P0 | Done | M1: Room + SQLCipher + Identity switcher sheet (create/rename/switch/delete) |
-| Person address book with unlimited protocol addresses | P0 | Planned | M2 |
-| Manual drag-to-reorder protocol priority per person | P0 | Planned | M2 |
-| Groups/tags with inheritable default protocol priority | P0 | Planned | M2 |
-| Fallback rules (auto/suggest) with **never-silent-encryption-downgrade** | P0 | Planned | M2 + unit tests |
-| Unified person timeline + per-protocol thread toggle | P0 | Planned | Non-destructive Room aggregation |
-| Protocol-native multi-party rooms pinned/tagged in unified inbox (never merged) | P0 | Planned | M2 |
-| Unknown sender -> "New person" / "Add to existing person" + manual merge/split | P1 | Planned | M2 |
-| Optional local-only Android Contacts import (permission-gated) | P1 | Planned | M2/M5 |
-| Unified inbox filters (identity, group, protocol, unread) & instant FTS search | P0 | Planned | M2 |
+| Person address book with unlimited protocol addresses | P0 | Done | M2: `:feature:contacts` + Room transactions |
+| Manual drag-to-reorder protocol priority per person | P0 | Done | M2: accessible Up/Down reorder persisted in Room txn (drag polish M5) |
+| Groups/tags with inheritable default protocol priority | P0 | Done | M2: `ProtocolPriorityEngine` + Group chips |
+| Fallback rules (auto/suggest) with **never-silent-encryption-downgrade** | P0 | Done | M2: `ProtocolPriorityEngineTest` + `ConfirmDowngrade` dialog |
+| Unified person timeline + per-protocol thread toggle | P0 | Done | M2: Room join + Unified/protocol filter chips |
+| Protocol-native multi-party rooms pinned/tagged in unified inbox (never merged) | P0 | Done | M2: `UnifiedInboxAggregator` + pin toggle |
+| Unknown sender -> "New person" / "Add to existing person" + manual merge/split | P1 | Done | M2: lossless transactional merge/split + sheet |
+| Optional local-only Android Contacts import (permission-gated) | P1 | Done | M2: runtime `READ_CONTACTS` local name import |
+| Unified inbox filters (identity, group, protocol, unread) & instant FTS search | P0 | Done | M2: `InboxScreen` + `FtsQuerySanitizer` + FTS4 |
 | Optimistic sending, skeleton loading, offline/error states | P0 | Planned | M1/M2 |
 | Material 3 dynamic color, light/dark, TalkBack, font scaling, i18n strings | P0 | Planned | M1/M5 |
 | Notifications with inline reply & mark-read | P1 | Planned | M2/M5 |

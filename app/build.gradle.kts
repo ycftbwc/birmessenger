@@ -23,8 +23,8 @@ android {
         applicationId = "com.birmessenger.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0-m1"
+        versionCode = 3
+        versionName = "0.3.0-m2"
 
         if (!isReleaseAbiMode) {
             ndk {
@@ -120,7 +120,12 @@ dependencies {
     implementation(projects.core.database)
     implementation(projects.core.designsystem)
     implementation(projects.core.service)
+    implementation(projects.core.domain)
     implementation(projects.core.telecom)
+    implementation(projects.protocol.fake)
+    implementation(projects.feature.inbox)
+    implementation(projects.feature.contacts)
+    implementation(projects.feature.conversation)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

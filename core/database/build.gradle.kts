@@ -35,6 +35,7 @@ ksp {
 dependencies {
     api(projects.core.model)
     api(projects.core.common)
+    api(projects.core.domain)
     implementation(projects.core.security)
     api(libs.androidx.room.runtime)
     api(libs.androidx.room.ktx)

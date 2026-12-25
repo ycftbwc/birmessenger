@@ -106,6 +106,12 @@ interface PersonDao {
     )
     fun observeAddressesForPerson(personId: String): Flow<List<PersonAddressEntity>>
 
+    @Query(
+        "SELECT * FROM person_addresses WHERE personId = :personId " +
+            "ORDER BY priorityOrder IS NULL, priorityOrder ASC",
+    )
+    suspend fun listAddressesForPerson(personId: String): List<PersonAddressEntity>
+
     @Query("SELECT * FROM person_addresses")
     fun observeAllAddresses(): Flow<List<PersonAddressEntity>>
 

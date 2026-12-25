@@ -39,6 +39,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -61,11 +62,32 @@ import com.birmessenger.core.designsystem.IdentityAvatar
 import com.birmessenger.core.designsystem.OfflineStatusBanner
 import com.birmessenger.core.designsystem.ProtocolBadge
 import com.birmessenger.core.designsystem.SkeletonConversationList
+import com.birmessenger.core.model.ConversationId
 import com.birmessenger.core.model.Identity
+import com.birmessenger.core.model.PersonId
 import com.birmessenger.core.model.ProtocolType
 import com.birmessenger.core.model.SecurityLevel
 import com.birmessenger.core.service.ConnectionForegroundService
+import com.birmessenger.feature.contacts.PeopleScreen
+import com.birmessenger.feature.contacts.PersonDetailScreen
+import com.birmessenger.feature.conversation.ConversationScreen
+import com.birmessenger.feature.conversation.ConversationTarget
+import com.birmessenger.feature.inbox.InboxScreen
 import org.koin.androidx.compose.koinViewModel
+
+private sealed interface DetailRoute {
+    data class PersonDetail(
+        val personId: PersonId,
+    ) : DetailRoute
+
+    data class PersonChat(
+        val personId: PersonId,
+    ) : DetailRoute
+
+    data class DirectConversation(
+        val conversationId: ConversationId,
+    ) : DetailRoute
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,12 +109,40 @@ private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
     var showIdentitySheet by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var renamingIdentity by remember { mutableStateOf<Identity?>(null) }
+    var activeRoute by remember { mutableStateOf<DetailRoute?>(null) }
+    val activeIdentity = state.activeIdentity
+
+    if (activeRoute != null && activeIdentity != null) {
+        when (val route = activeRoute) {
+            is DetailRoute.PersonDetail ->
+                PersonDetailScreen(
+                    identityId = activeIdentity.id,
+                    personId = route.personId,
+                    onBack = { activeRoute = null },
+                    onOpenChat = { activeRoute = DetailRoute.PersonChat(it) },
+                )
+            is DetailRoute.PersonChat ->
+                ConversationScreen(
+                    target = ConversationTarget.UnifiedPerson(activeIdentity.id, route.personId),
+                    onBack = { activeRoute = null },
+                    onOpenPersonDetail = { activeRoute = DetailRoute.PersonDetail(it) },
+                )
+            is DetailRoute.DirectConversation ->
+                ConversationScreen(
+                    target = ConversationTarget.SingleConversation(activeIdentity.id, route.conversationId),
+                    onBack = { activeRoute = null },
+                    onOpenPersonDetail = { activeRoute = DetailRoute.PersonDetail(it) },
+                )
+            null -> Unit
+        }
+        return
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    val title = state.activeIdentity?.displayName ?: stringResource(R.string.app_name)
+                    val title = activeIdentity?.displayName ?: stringResource(R.string.app_name)
                     Column {
                         Text(text = stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium)
                         Text(
@@ -103,7 +153,7 @@ private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
                     }
                 },
                 actions = {
-                    state.activeIdentity?.let { identity ->
+                    activeIdentity?.let { identity ->
                         IconButton(onClick = { showIdentitySheet = true }) {
                             IdentityAvatar(
                                 displayName = identity.displayName,
@@ -143,21 +193,26 @@ private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
             }
         },
     ) { innerPadding ->
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-        ) {
+        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             if (!state.connectivity.networkAvailable) {
                 OfflineStatusBanner(text = stringResource(R.string.offline_banner))
             }
-            if (state.loading) {
+            if (state.loading || activeIdentity == null) {
                 SkeletonConversationList(modifier = Modifier.padding(top = BirSpacing.Large))
             } else {
                 when (state.selectedTab) {
-                    ShellTab.INBOX -> InboxPlaceholder()
-                    ShellTab.PEOPLE -> PeoplePlaceholder()
+                    ShellTab.INBOX ->
+                        InboxScreen(
+                            identityId = activeIdentity.id,
+                            onOpenPerson = { activeRoute = DetailRoute.PersonChat(it) },
+                            onOpenConversation = { activeRoute = DetailRoute.DirectConversation(it) },
+                            onLoadDemoSandbox = viewModel::loadDemoSandbox,
+                        )
+                    ShellTab.PEOPLE ->
+                        PeopleScreen(
+                            identityId = activeIdentity.id,
+                            onOpenPersonDetail = { activeRoute = DetailRoute.PersonDetail(it) },
+                        )
                     ShellTab.CALLS -> CallsPlaceholder()
                     ShellTab.SETTINGS ->
                         SettingsTab(
@@ -166,6 +221,8 @@ private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
                             onStartService = { ConnectionForegroundService.start(context) },
                             onStopService = { ConnectionForegroundService.stop(context) },
                             onSelectDistributor = viewModel::selectUnifiedPushDistributor,
+                            onLoadDemoSandbox = viewModel::loadDemoSandbox,
+                            onToggleMatrixOffline = viewModel::toggleDemoMatrixOffline,
                         )
                 }
             }
@@ -176,7 +233,7 @@ private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
         ModalBottomSheet(onDismissRequest = { showIdentitySheet = false }) {
             IdentitySheetContent(
                 identities = state.identities,
-                activeIdentity = state.activeIdentity,
+                activeIdentity = activeIdentity,
                 onSelect = {
                     viewModel.selectIdentity(it.id)
                     showIdentitySheet = false
@@ -216,26 +273,6 @@ private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
 }
 
 @Composable
-private fun InboxPlaceholder() {
-    Column(modifier = Modifier.padding(BirSpacing.Large)) {
-        EmptyStateCard(
-            title = stringResource(R.string.inbox_empty_title),
-            body = stringResource(R.string.inbox_empty_body),
-        )
-    }
-}
-
-@Composable
-private fun PeoplePlaceholder() {
-    Column(modifier = Modifier.padding(BirSpacing.Large)) {
-        EmptyStateCard(
-            title = stringResource(R.string.people_empty_title),
-            body = stringResource(R.string.people_empty_body),
-        )
-    }
-}
-
-@Composable
 private fun CallsPlaceholder() {
     Column(modifier = Modifier.padding(BirSpacing.Large)) {
         EmptyStateCard(
@@ -253,6 +290,8 @@ private fun SettingsTab(
     onStartService: () -> Unit,
     onStopService: () -> Unit,
     onSelectDistributor: (String?) -> Unit,
+    onLoadDemoSandbox: () -> Unit,
+    onToggleMatrixOffline: () -> Unit,
 ) {
     Column(
         modifier =
@@ -280,6 +319,29 @@ private fun SettingsTab(
                 modifier = Modifier.padding(BirSpacing.Large),
                 verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
             ) {
+                Text("M2 Sandbox & Fallback Tester", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Seed Alice/Bob/#birmessenger locally to test unified timelines, priority reorder, and " +
+                        "E2EE downgrade prompts without external servers.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Button(onClick = onLoadDemoSandbox) { Text("Load demo sandbox") }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Simulate Matrix offline", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = state.matrixSimulatedOffline, onCheckedChange = { onToggleMatrixOffline() })
+                }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(BirSpacing.Large),
+                verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+            ) {
                 Text(stringResource(R.string.connectivity_title), style = MaterialTheme.typography.titleMedium)
                 Text(
                     text =
@@ -291,12 +353,8 @@ private fun SettingsTab(
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
-                    Button(onClick = onStartService) {
-                        Text(stringResource(R.string.start_service))
-                    }
-                    OutlinedButton(onClick = onStopService) {
-                        Text(stringResource(R.string.pause_service))
-                    }
+                    Button(onClick = onStartService) { Text(stringResource(R.string.start_service)) }
+                    OutlinedButton(onClick = onStopService) { Text(stringResource(R.string.pause_service)) }
                 }
             }
         }
@@ -337,9 +395,7 @@ private fun SettingsTab(
                     horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
                     verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
                 ) {
-                    ProtocolType.entries.forEach { protocol ->
-                        ProtocolBadge(protocol)
-                    }
+                    ProtocolType.entries.forEach { ProtocolBadge(it) }
                 }
             }
         }
@@ -355,12 +411,7 @@ private fun IdentitySheetContent(
     onDelete: (Identity) -> Unit,
     onAddClick: () -> Unit,
 ) {
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(bottom = BirSpacing.XLarge),
-    ) {
+    Column(modifier = Modifier.fillMaxWidth().padding(bottom = BirSpacing.XLarge)) {
         Text(
             text = stringResource(R.string.identities_title),
             style = MaterialTheme.typography.titleLarge,
@@ -371,15 +422,9 @@ private fun IdentitySheetContent(
             val isActive = identity.id == activeIdentity?.id
             ListItem(
                 modifier = Modifier.clickable { onSelect(identity) },
-                leadingContent = {
-                    IdentityAvatar(displayName = identity.displayName, colorSeed = identity.colorSeed)
-                },
+                leadingContent = { IdentityAvatar(identity.displayName, identity.colorSeed) },
                 headlineContent = { Text(identity.displayName) },
-                supportingContent = {
-                    if (isActive) {
-                        Text(stringResource(R.string.default_badge))
-                    }
-                },
+                supportingContent = { if (isActive) Text(stringResource(R.string.default_badge)) },
                 trailingContent = {
                     Row {
                         IconButton(onClick = { onRename(identity) }) {
@@ -397,16 +442,10 @@ private fun IdentitySheetContent(
         Spacer(modifier = Modifier.height(BirSpacing.Small))
         Button(
             onClick = onAddClick,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = BirSpacing.Large),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = BirSpacing.Large),
         ) {
             Icon(Icons.Outlined.Add, contentDescription = null)
-            Text(
-                text = stringResource(R.string.add_identity),
-                modifier = Modifier.padding(start = BirSpacing.Small),
-            )
+            Text(text = stringResource(R.string.add_identity), modifier = Modifier.padding(start = BirSpacing.Small))
         }
     }
 }
@@ -432,17 +471,10 @@ private fun IdentityNameDialog(
             )
         },
         confirmButton = {
-            TextButton(
-                onClick = { onConfirm(text.trim()) },
-                enabled = text.isNotBlank(),
-            ) {
-                Text(confirmLabel)
-            }
+            TextButton(onClick = { onConfirm(text.trim()) }, enabled = text.isNotBlank()) { Text(confirmLabel) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
     )
 }

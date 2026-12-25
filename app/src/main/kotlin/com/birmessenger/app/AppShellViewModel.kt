@@ -2,7 +2,11 @@ package com.birmessenger.app
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.birmessenger.core.database.AccountRepository
+import com.birmessenger.core.database.DemoSandboxSeeder
 import com.birmessenger.core.database.IdentityRepository
+import com.birmessenger.core.model.AccountId
+import com.birmessenger.core.model.ConnectionState
 import com.birmessenger.core.model.Identity
 import com.birmessenger.core.model.IdentityId
 import com.birmessenger.core.service.ConnectionCoordinator
@@ -30,16 +34,20 @@ data class AppShellUiState(
     val connectivity: ConnectivitySummary = ConnectivitySummary(),
     val unifiedPushDistributors: List<String> = emptyList(),
     val activeUnifiedPushDistributor: String? = null,
+    val matrixSimulatedOffline: Boolean = false,
 )
 
 class AppShellViewModel(
     private val identityRepository: IdentityRepository,
+    private val accountRepository: AccountRepository,
+    private val demoSandboxSeeder: DemoSandboxSeeder,
     private val coordinator: ConnectionCoordinator,
     private val unifiedPushController: UnifiedPushController,
 ) : ViewModel() {
     private val selectedTab = MutableStateFlow(ShellTab.INBOX)
     private val selectedIdentityId = MutableStateFlow<IdentityId?>(null)
     private val pushRefresh = MutableStateFlow(0)
+    private val matrixOffline = MutableStateFlow(false)
 
     val uiState: StateFlow<AppShellUiState> =
         combine(
@@ -47,8 +55,8 @@ class AppShellViewModel(
             selectedTab,
             selectedIdentityId,
             coordinator.summary,
-            pushRefresh,
-        ) { identities, tab, activeId, connectivity, _ ->
+            combine(pushRefresh, matrixOffline) { p, m -> p to m },
+        ) { identities, tab, activeId, connectivity, (_, simOffline) ->
             val resolved =
                 identities.firstOrNull { it.id == activeId }
                     ?: identities.firstOrNull { it.isDefault }
@@ -61,6 +69,7 @@ class AppShellViewModel(
                 connectivity = connectivity,
                 unifiedPushDistributors = unifiedPushController.availableDistributors(),
                 activeUnifiedPushDistributor = unifiedPushController.savedDistributor(),
+                matrixSimulatedOffline = simOffline,
             )
         }.stateIn(
             scope = viewModelScope,
@@ -120,5 +129,26 @@ class AppShellViewModel(
             unifiedPushController.enableWithDistributor(distributor)
         }
         pushRefresh.value += 1
+    }
+
+    fun loadDemoSandbox() {
+        val active = uiState.value.activeIdentity ?: return
+        viewModelScope.launch {
+            demoSandboxSeeder.seed(active.id)
+            selectedTab.value = ShellTab.INBOX
+        }
+    }
+
+    fun toggleDemoMatrixOffline() {
+        val active = uiState.value.activeIdentity ?: return
+        val nextOffline = !matrixOffline.value
+        matrixOffline.value = nextOffline
+        val demoMatrixId = AccountId("demo-mx-${active.id.value.take(8)}")
+        viewModelScope.launch {
+            accountRepository.updateState(
+                accountId = demoMatrixId,
+                state = if (nextOffline) ConnectionState.OFFLINE.name else ConnectionState.ONLINE.name,
+            )
+        }
     }
 }

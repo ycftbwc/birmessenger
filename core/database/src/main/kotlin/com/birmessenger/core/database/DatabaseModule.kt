@@ -17,4 +17,7 @@ val databaseModule =
         single { get<BirMessengerDatabase>().callRecordDao() }
         single { IdentityRepository(get(), get(), get()) }
         single { AccountRepository(get()) }
+        single { PeopleRepository(get(), get(), get(), get(), get(), get()) }
+        single { ConversationRepository(get(), get(), get(), get(), get()) }
+        single { DemoSandboxSeeder(get(), get()) }
     }
