@@ -34,7 +34,7 @@ class DemoSandboxSeeder(
 ) {
     suspend fun seed(identityId: IdentityId) {
         val now = clock.nowMs()
-        val pfx = identityId.value.take(8)
+        val pfx = identityId.value.take(PREFIX_LEN)
         database.withTransaction {
             val accMatrix = AccountId("demo-mx-$pfx")
             val accXmpp = AccountId("demo-xm-$pfx")
@@ -42,139 +42,366 @@ class DemoSandboxSeeder(
             val accIrc = AccountId("demo-irc-$pfx")
             val accSms = AccountId("demo-sms-$pfx")
 
+            seedAccounts(identityId, accMatrix, accXmpp, accEmail, accIrc, accSms, now)
+            val (grpClose, grpWork) = seedGroups(identityId, pfx)
+            val (alice, bob) = seedPeople(identityId, pfx, grpClose, grpWork, now)
+            seedAddresses(alice.id, bob.id, accMatrix, accEmail, accSms, accIrc, pfx)
+            seedConversationsAndMessages(
+                identityId = identityId,
+                aliceId = alice.id,
+                bobId = bob.id,
+                accMatrix = accMatrix,
+                accXmpp = accXmpp,
+                accEmail = accEmail,
+                accIrc = accIrc,
+                pfx = pfx,
+                now = now,
+            )
+        }
+    }
+
+    private suspend fun seedAccounts(
+        identityId: IdentityId,
+        accMatrix: AccountId,
+        accXmpp: AccountId,
+        accEmail: AccountId,
+        accIrc: AccountId,
+        accSms: AccountId,
+        now: Long,
+    ) {
+        val accounts =
             listOf(
-                Account(accMatrix, identityId, ProtocolType.MATRIX, "Matrix (Sandbox)", "@me:sandbox.local",
-                    state = ConnectionState.ONLINE, createdAtMs = now),
-                Account(accXmpp, identityId, ProtocolType.XMPP, "XMPP (Sandbox)", "me@xmpp.sandbox.local",
-                    state = ConnectionState.ONLINE, createdAtMs = now),
-                Account(accEmail, identityId, ProtocolType.EMAIL, "Email (Sandbox)", "me@sandbox.local",
-                    state = ConnectionState.ONLINE, createdAtMs = now),
-                Account(accIrc, identityId, ProtocolType.IRC, "IRC / soju (Sandbox)", "me@libera",
-                    state = ConnectionState.ONLINE, createdAtMs = now),
-                Account(accSms, identityId, ProtocolType.SMS, "SMS (Sandbox)", "+15550100",
-                    state = ConnectionState.ONLINE, createdAtMs = now),
-            ).forEach { database.accountDao().upsert(it.toEntity()) }
-
-            val grpClose =
-                Group(
-                    id = GroupId("demo-grp-close-$pfx"),
+                Account(
+                    id = accMatrix,
                     identityId = identityId,
-                    name = "Close friends",
-                    defaultPriority = listOf(ProtocolType.MATRIX, ProtocolType.XMPP, ProtocolType.SMS),
-                    sortOrder = 0,
-                )
-            val grpWork =
-                Group(
-                    id = GroupId("demo-grp-work-$pfx"),
-                    identityId = identityId,
-                    name = "Work",
-                    defaultPriority = listOf(ProtocolType.EMAIL, ProtocolType.IRC),
-                    sortOrder = 1,
-                )
-            database.groupDao().upsert(grpClose.toEntity())
-            database.groupDao().upsert(grpWork.toEntity())
-
-            val alice =
-                Person(
-                    id = PersonId("demo-alice-$pfx"),
-                    identityId = identityId,
-                    displayName = "Alice Vance",
-                    notes = "Prefer Matrix E2EE; toggle Matrix offline in Settings to test downgrade guard.",
-                    pinned = true,
-                    fallbackMode = FallbackMode.AUTO_SAFE_ONLY,
+                    protocol = ProtocolType.MATRIX,
+                    label = "Matrix (Sandbox)",
+                    address = "@me:sandbox.local",
+                    state = ConnectionState.ONLINE,
                     createdAtMs = now,
-                    updatedAtMs = now,
-                )
-            val bob =
-                Person(
-                    id = PersonId("demo-bob-$pfx"),
+                ),
+                Account(
+                    id = accXmpp,
                     identityId = identityId,
-                    displayName = "Bob Chen",
-                    fallbackMode = FallbackMode.SUGGEST,
+                    protocol = ProtocolType.XMPP,
+                    label = "XMPP (Sandbox)",
+                    address = "me@xmpp.sandbox.local",
+                    state = ConnectionState.ONLINE,
                     createdAtMs = now,
-                    updatedAtMs = now,
-                )
-            database.personDao().upsert(alice.toEntity())
-            database.personDao().upsert(bob.toEntity())
-            database.groupDao().attachPerson(PersonGroupCrossRefEntity(alice.id.value, grpClose.id.value))
-            database.groupDao().attachPerson(PersonGroupCrossRefEntity(bob.id.value, grpWork.id.value))
+                ),
+                Account(
+                    id = accEmail,
+                    identityId = identityId,
+                    protocol = ProtocolType.EMAIL,
+                    label = "Email (Sandbox)",
+                    address = "me@sandbox.local",
+                    state = ConnectionState.ONLINE,
+                    createdAtMs = now,
+                ),
+                Account(
+                    id = accIrc,
+                    identityId = identityId,
+                    protocol = ProtocolType.IRC,
+                    label = "IRC / soju (Sandbox)",
+                    address = "me@libera",
+                    state = ConnectionState.ONLINE,
+                    createdAtMs = now,
+                ),
+                Account(
+                    id = accSms,
+                    identityId = identityId,
+                    protocol = ProtocolType.SMS,
+                    label = "SMS (Sandbox)",
+                    address = "+15550100",
+                    state = ConnectionState.ONLINE,
+                    createdAtMs = now,
+                ),
+            )
+        accounts.forEach { database.accountDao().upsert(it.toEntity()) }
+    }
 
+    private suspend fun seedGroups(
+        identityId: IdentityId,
+        pfx: String,
+    ): Pair<Group, Group> {
+        val grpClose =
+            Group(
+                id = GroupId("demo-grp-close-$pfx"),
+                identityId = identityId,
+                name = "Close friends",
+                defaultPriority = listOf(ProtocolType.MATRIX, ProtocolType.XMPP, ProtocolType.SMS),
+                sortOrder = 0,
+            )
+        val grpWork =
+            Group(
+                id = GroupId("demo-grp-work-$pfx"),
+                identityId = identityId,
+                name = "Work",
+                defaultPriority = listOf(ProtocolType.EMAIL, ProtocolType.IRC),
+                sortOrder = 1,
+            )
+        database.groupDao().upsert(grpClose.toEntity())
+        database.groupDao().upsert(grpWork.toEntity())
+        return grpClose to grpWork
+    }
+
+    private suspend fun seedPeople(
+        identityId: IdentityId,
+        pfx: String,
+        grpClose: Group,
+        grpWork: Group,
+        now: Long,
+    ): Pair<Person, Person> {
+        val alice =
+            Person(
+                id = PersonId("demo-alice-$pfx"),
+                identityId = identityId,
+                displayName = "Alice Vance",
+                notes = "Prefer Matrix E2EE; toggle Matrix offline in Settings to test downgrade guard.",
+                pinned = true,
+                fallbackMode = FallbackMode.AUTO_SAFE_ONLY,
+                createdAtMs = now,
+                updatedAtMs = now,
+            )
+        val bob =
+            Person(
+                id = PersonId("demo-bob-$pfx"),
+                identityId = identityId,
+                displayName = "Bob Chen",
+                fallbackMode = FallbackMode.SUGGEST,
+                createdAtMs = now,
+                updatedAtMs = now,
+            )
+        database.personDao().upsert(alice.toEntity())
+        database.personDao().upsert(bob.toEntity())
+        database.groupDao().attachPerson(PersonGroupCrossRefEntity(alice.id.value, grpClose.id.value))
+        database.groupDao().attachPerson(PersonGroupCrossRefEntity(bob.id.value, grpWork.id.value))
+        return alice to bob
+    }
+
+    private suspend fun seedAddresses(
+        aliceId: PersonId,
+        bobId: PersonId,
+        accMatrix: AccountId,
+        accEmail: AccountId,
+        accSms: AccountId,
+        accIrc: AccountId,
+        pfx: String,
+    ) {
+        val addresses =
             listOf(
-                PersonAddress(AddressId("demo-a-mx-$pfx"), alice.id, accMatrix, ProtocolType.MATRIX,
-                    "@alice:sandbox.local", priorityOrder = 0, verifiedState = VerificationState.VERIFIED),
-                PersonAddress(AddressId("demo-a-em-$pfx"), alice.id, accEmail, ProtocolType.EMAIL,
-                    "alice@sandbox.local", priorityOrder = 1, verifiedState = VerificationState.UNKNOWN),
-                PersonAddress(AddressId("demo-a-sms-$pfx"), alice.id, accSms, ProtocolType.SMS,
-                    "+15550199", priorityOrder = 2, verifiedState = VerificationState.UNKNOWN),
-                PersonAddress(AddressId("demo-b-irc-$pfx"), bob.id, accIrc, ProtocolType.IRC,
-                    "bob@libera", priorityOrder = null),
-                PersonAddress(AddressId("demo-b-em-$pfx"), bob.id, accEmail, ProtocolType.EMAIL,
-                    "bob@work.sandbox.local", priorityOrder = null),
-            ).forEach { database.personDao().upsertAddress(it.toEntity()) }
+                PersonAddress(
+                    id = AddressId("demo-a-mx-$pfx"),
+                    personId = aliceId,
+                    accountId = accMatrix,
+                    protocol = ProtocolType.MATRIX,
+                    nativeAddress = "@alice:sandbox.local",
+                    priorityOrder = 0,
+                    verifiedState = VerificationState.VERIFIED,
+                ),
+                PersonAddress(
+                    id = AddressId("demo-a-em-$pfx"),
+                    personId = aliceId,
+                    accountId = accEmail,
+                    protocol = ProtocolType.EMAIL,
+                    nativeAddress = "alice@sandbox.local",
+                    priorityOrder = 1,
+                ),
+                PersonAddress(
+                    id = AddressId("demo-a-sms-$pfx"),
+                    personId = aliceId,
+                    accountId = accSms,
+                    protocol = ProtocolType.SMS,
+                    nativeAddress = "+15550199",
+                    priorityOrder = 2,
+                ),
+                PersonAddress(
+                    id = AddressId("demo-b-irc-$pfx"),
+                    personId = bobId,
+                    accountId = accIrc,
+                    protocol = ProtocolType.IRC,
+                    nativeAddress = "bob@libera",
+                ),
+                PersonAddress(
+                    id = AddressId("demo-b-em-$pfx"),
+                    personId = bobId,
+                    accountId = accEmail,
+                    protocol = ProtocolType.EMAIL,
+                    nativeAddress = "bob@work.sandbox.local",
+                ),
+            )
+        addresses.forEach { database.personDao().upsertAddress(it.toEntity()) }
+    }
 
-            val convAliceMx = Conversation(
-                id = ConversationId("demo-c-a-mx-$pfx"), identityId = identityId, accountId = accMatrix,
-                protocol = ProtocolType.MATRIX, nativeConversationId = "@alice:sandbox.local",
-                kind = ConversationKind.DIRECT, linkedPersonId = alice.id, title = "Alice Vance",
-                pinned = true, unreadCount = 1, lastMessageAtMs = now - 60_000L,
-                lastMessagePreview = "Matrix E2EE thread ready!", encryptionLevel = SecurityLevel.E2EE_VERIFIED,
+    private suspend fun seedConversationsAndMessages(
+        identityId: IdentityId,
+        aliceId: PersonId,
+        bobId: PersonId,
+        accMatrix: AccountId,
+        accXmpp: AccountId,
+        accEmail: AccountId,
+        accIrc: AccountId,
+        pfx: String,
+        now: Long,
+    ) {
+        val convAliceMx =
+            Conversation(
+                id = ConversationId("demo-c-a-mx-$pfx"),
+                identityId = identityId,
+                accountId = accMatrix,
+                protocol = ProtocolType.MATRIX,
+                nativeConversationId = "@alice:sandbox.local",
+                kind = ConversationKind.DIRECT,
+                linkedPersonId = aliceId,
+                title = "Alice Vance",
+                pinned = true,
+                unreadCount = 1,
+                lastMessageAtMs = now - ONE_MIN_MS,
+                lastMessagePreview = "Matrix E2EE thread ready!",
+                encryptionLevel = SecurityLevel.E2EE_VERIFIED,
             )
-            val convAliceEm = Conversation(
-                id = ConversationId("demo-c-a-em-$pfx"), identityId = identityId, accountId = accEmail,
-                protocol = ProtocolType.EMAIL, nativeConversationId = "alice@sandbox.local",
-                kind = ConversationKind.DIRECT, linkedPersonId = alice.id, title = "Alice Vance",
-                lastMessageAtMs = now - 300_000L,
-                lastMessagePreview = "Re: Weekend plans (TLS email)", encryptionLevel = SecurityLevel.TRANSPORT_TLS,
+        val convAliceEm =
+            Conversation(
+                id = ConversationId("demo-c-a-em-$pfx"),
+                identityId = identityId,
+                accountId = accEmail,
+                protocol = ProtocolType.EMAIL,
+                nativeConversationId = "alice@sandbox.local",
+                kind = ConversationKind.DIRECT,
+                linkedPersonId = aliceId,
+                title = "Alice Vance",
+                lastMessageAtMs = now - FIVE_MIN_MS,
+                lastMessagePreview = "Re: Weekend plans (TLS email)",
+                encryptionLevel = SecurityLevel.TRANSPORT_TLS,
             )
-            val convBobIrc = Conversation(
-                id = ConversationId("demo-c-b-irc-$pfx"), identityId = identityId, accountId = accIrc,
-                protocol = ProtocolType.IRC, nativeConversationId = "bob@libera",
-                kind = ConversationKind.DIRECT, linkedPersonId = bob.id, title = "Bob Chen",
-                lastMessageAtMs = now - 600_000L,
-                lastMessagePreview = "Pushed the IRCv3 spec draft.", encryptionLevel = SecurityLevel.TRANSPORT_TLS,
+        val convBobIrc =
+            Conversation(
+                id = ConversationId("demo-c-b-irc-$pfx"),
+                identityId = identityId,
+                accountId = accIrc,
+                protocol = ProtocolType.IRC,
+                nativeConversationId = "bob@libera",
+                kind = ConversationKind.DIRECT,
+                linkedPersonId = bobId,
+                title = "Bob Chen",
+                lastMessageAtMs = now - TEN_MIN_MS,
+                lastMessagePreview = "Pushed the IRCv3 spec draft.",
+                encryptionLevel = SecurityLevel.TRANSPORT_TLS,
             )
-            val convIrcChan = Conversation(
-                id = ConversationId("demo-c-chan-$pfx"), identityId = identityId, accountId = accIrc,
-                protocol = ProtocolType.IRC, nativeConversationId = "#birmessenger",
-                kind = ConversationKind.CHANNEL, linkedPersonId = null, title = "#birmessenger",
-                unreadCount = 2, lastMessageAtMs = now - 120_000L,
+        val convIrcChan =
+            Conversation(
+                id = ConversationId("demo-c-chan-$pfx"),
+                identityId = identityId,
+                accountId = accIrc,
+                protocol = ProtocolType.IRC,
+                nativeConversationId = "#birmessenger",
+                kind = ConversationKind.CHANNEL,
+                title = "#birmessenger",
+                unreadCount = 2,
+                lastMessageAtMs = now - TWO_MIN_MS,
                 lastMessagePreview = "Multi-party channels never merge across protocols.",
                 encryptionLevel = SecurityLevel.TRANSPORT_TLS,
             )
-            val convUnknownXm = Conversation(
-                id = ConversationId("demo-c-unk-$pfx"), identityId = identityId, accountId = accXmpp,
-                protocol = ProtocolType.XMPP, nativeConversationId = "newpeer@xmpp.sandbox.local",
-                kind = ConversationKind.DIRECT, linkedPersonId = null, title = "newpeer@xmpp.sandbox.local",
-                unreadCount = 1, lastMessageAtMs = now - 180_000L,
+        val convUnknownXm =
+            Conversation(
+                id = ConversationId("demo-c-unk-$pfx"),
+                identityId = identityId,
+                accountId = accXmpp,
+                protocol = ProtocolType.XMPP,
+                nativeConversationId = "newpeer@xmpp.sandbox.local",
+                kind = ConversationKind.DIRECT,
+                title = "newpeer@xmpp.sandbox.local",
+                unreadCount = 1,
+                lastMessageAtMs = now - THREE_MIN_MS,
                 lastMessagePreview = "Hey! Add me to a person or create a new one.",
                 encryptionLevel = SecurityLevel.E2EE_UNVERIFIED,
             )
-            listOf(convAliceMx, convAliceEm, convBobIrc, convIrcChan, convUnknownXm).forEach {
-                database.conversationDao().upsert(it.toEntity())
-            }
-
-            listOf(
-                Message(MessageId("demo-m1-$pfx"), convAliceEm.id, accEmail, ProtocolType.EMAIL, "m1",
-                    MessageDirection.INCOMING, "alice@sandbox.local", "Alice Vance",
-                    "Re: Weekend plans (TLS email)", timestampMs = now - 300_000L,
-                    status = MessageStatus.DELIVERED, encryptionLevel = SecurityLevel.TRANSPORT_TLS),
-                Message(MessageId("demo-m2-$pfx"), convAliceMx.id, accMatrix, ProtocolType.MATRIX, "m2",
-                    MessageDirection.INCOMING, "@alice:sandbox.local", "Alice Vance",
-                    "Matrix E2EE thread ready!", timestampMs = now - 60_000L,
-                    status = MessageStatus.DELIVERED, encryptionLevel = SecurityLevel.E2EE_VERIFIED),
-                Message(MessageId("demo-m3-$pfx"), convBobIrc.id, accIrc, ProtocolType.IRC, "m3",
-                    MessageDirection.INCOMING, "bob@libera", "Bob Chen",
-                    "Pushed the IRCv3 spec draft.", timestampMs = now - 600_000L,
-                    status = MessageStatus.DELIVERED, encryptionLevel = SecurityLevel.TRANSPORT_TLS),
-                Message(MessageId("demo-m4-$pfx"), convIrcChan.id, accIrc, ProtocolType.IRC, "m4",
-                    MessageDirection.INCOMING, "dev@libera", "dev",
-                    "Multi-party channels never merge across protocols.", timestampMs = now - 120_000L,
-                    status = MessageStatus.DELIVERED, encryptionLevel = SecurityLevel.TRANSPORT_TLS),
-                Message(MessageId("demo-m5-$pfx"), convUnknownXm.id, accXmpp, ProtocolType.XMPP, "m5",
-                    MessageDirection.INCOMING, "newpeer@xmpp.sandbox.local", "newpeer@xmpp.sandbox.local",
-                    "Hey! Add me to a person or create a new one.", timestampMs = now - 180_000L,
-                    status = MessageStatus.DELIVERED, encryptionLevel = SecurityLevel.E2EE_UNVERIFIED),
-            ).forEach { database.messageDao().upsert(it.toEntity()) }
+        listOf(convAliceMx, convAliceEm, convBobIrc, convIrcChan, convUnknownXm).forEach {
+            database.conversationDao().upsert(it.toEntity())
         }
+
+        val messages =
+            listOf(
+                Message(
+                    id = MessageId("demo-m1-$pfx"),
+                    conversationId = convAliceEm.id,
+                    accountId = accEmail,
+                    protocol = ProtocolType.EMAIL,
+                    nativeMessageId = "m1",
+                    direction = MessageDirection.INCOMING,
+                    senderAddress = "alice@sandbox.local",
+                    senderDisplayName = "Alice Vance",
+                    bodyText = "Re: Weekend plans (TLS email)",
+                    timestampMs = now - FIVE_MIN_MS,
+                    status = MessageStatus.DELIVERED,
+                    encryptionLevel = SecurityLevel.TRANSPORT_TLS,
+                ),
+                Message(
+                    id = MessageId("demo-m2-$pfx"),
+                    conversationId = convAliceMx.id,
+                    accountId = accMatrix,
+                    protocol = ProtocolType.MATRIX,
+                    nativeMessageId = "m2",
+                    direction = MessageDirection.INCOMING,
+                    senderAddress = "@alice:sandbox.local",
+                    senderDisplayName = "Alice Vance",
+                    bodyText = "Matrix E2EE thread ready!",
+                    timestampMs = now - ONE_MIN_MS,
+                    status = MessageStatus.DELIVERED,
+                    encryptionLevel = SecurityLevel.E2EE_VERIFIED,
+                ),
+                Message(
+                    id = MessageId("demo-m3-$pfx"),
+                    conversationId = convBobIrc.id,
+                    accountId = accIrc,
+                    protocol = ProtocolType.IRC,
+                    nativeMessageId = "m3",
+                    direction = MessageDirection.INCOMING,
+                    senderAddress = "bob@libera",
+                    senderDisplayName = "Bob Chen",
+                    bodyText = "Pushed the IRCv3 spec draft.",
+                    timestampMs = now - TEN_MIN_MS,
+                    status = MessageStatus.DELIVERED,
+                    encryptionLevel = SecurityLevel.TRANSPORT_TLS,
+                ),
+                Message(
+                    id = MessageId("demo-m4-$pfx"),
+                    conversationId = convIrcChan.id,
+                    accountId = accIrc,
+                    protocol = ProtocolType.IRC,
+                    nativeMessageId = "m4",
+                    direction = MessageDirection.INCOMING,
+                    senderAddress = "dev@libera",
+                    senderDisplayName = "dev",
+                    bodyText = "Multi-party channels never merge across protocols.",
+                    timestampMs = now - TWO_MIN_MS,
+                    status = MessageStatus.DELIVERED,
+                    encryptionLevel = SecurityLevel.TRANSPORT_TLS,
+                ),
+                Message(
+                    id = MessageId("demo-m5-$pfx"),
+                    conversationId = convUnknownXm.id,
+                    accountId = accXmpp,
+                    protocol = ProtocolType.XMPP,
+                    nativeMessageId = "m5",
+                    direction = MessageDirection.INCOMING,
+                    senderAddress = "newpeer@xmpp.sandbox.local",
+                    senderDisplayName = "newpeer@xmpp.sandbox.local",
+                    bodyText = "Hey! Add me to a person or create a new one.",
+                    timestampMs = now - THREE_MIN_MS,
+                    status = MessageStatus.DELIVERED,
+                    encryptionLevel = SecurityLevel.E2EE_UNVERIFIED,
+                ),
+            )
+        messages.forEach { database.messageDao().upsert(it.toEntity()) }
+    }
+
+    companion object {
+        private const val PREFIX_LEN = 8
+        private const val ONE_MIN_MS = 60_000L
+        private const val TWO_MIN_MS = 120_000L
+        private const val THREE_MIN_MS = 180_000L
+        private const val FIVE_MIN_MS = 300_000L
+        private const val TEN_MIN_MS = 600_000L
     }
 }

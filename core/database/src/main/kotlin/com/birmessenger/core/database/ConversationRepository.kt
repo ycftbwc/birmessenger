@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.birmessenger.core.common.AppClock
 import com.birmessenger.core.common.IdGenerator
 import com.birmessenger.core.domain.FtsQuerySanitizer
+import com.birmessenger.core.model.AccountId
 import com.birmessenger.core.model.Conversation
 import com.birmessenger.core.model.ConversationId
 import com.birmessenger.core.model.IdentityId
@@ -12,6 +13,7 @@ import com.birmessenger.core.model.MessageDirection
 import com.birmessenger.core.model.MessageId
 import com.birmessenger.core.model.MessageStatus
 import com.birmessenger.core.model.PersonId
+import com.birmessenger.core.model.ProtocolType
 import com.birmessenger.core.model.SecurityLevel
 import com.birmessenger.core.model.UnifiedTimelineItem
 import kotlinx.coroutines.flow.Flow
@@ -74,8 +76,8 @@ class ConversationRepository(
                 Message(
                     id = MessageId(idGenerator.nextId()),
                     conversationId = conversationId,
-                    accountId = com.birmessenger.core.model.AccountId(conv.accountId),
-                    protocol = com.birmessenger.core.model.ProtocolType.valueOf(conv.protocol),
+                    accountId = AccountId(conv.accountId),
+                    protocol = ProtocolType.valueOf(conv.protocol),
                     nativeMessageId = "local-${idGenerator.nextId()}",
                     direction = MessageDirection.OUTGOING,
                     senderAddress = senderAddress,

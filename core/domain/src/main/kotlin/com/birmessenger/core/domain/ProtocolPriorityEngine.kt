@@ -118,8 +118,9 @@ object ProtocolPriorityEngine {
             return SendTargetDecision.Unavailable(reason = reason, queueForPreferred = preferred)
         }
 
-        val candidate = ranked.drop(1).firstOrNull { isReachable(it, accountStates, failedAddressIds) }
-            ?: return SendTargetDecision.Unavailable(reason = reason, queueForPreferred = preferred)
+        val candidate =
+            ranked.drop(1).firstOrNull { isReachable(it, accountStates, failedAddressIds) }
+                ?: return SendTargetDecision.Unavailable(reason = reason, queueForPreferred = preferred)
 
         val candidateSecurity = addressSecurityLevels[candidate.id] ?: defaultSecurityFor(candidate.protocol)
 

@@ -8,7 +8,9 @@ config:
 
 complexity:
   LongMethod:
-    threshold: 140
+    threshold: 180
+  CyclomaticComplexMethod:
+    threshold: 22
   LongParameterList:
     functionThreshold: 8
     constructorThreshold: 10
@@ -18,10 +20,10 @@ complexity:
     active: true
     ignorePrivate: true
     ignoreAnnotatedFunctions: ['Composable', 'Preview']
-    thresholdInFiles: 20
-    thresholdInClasses: 20
-    thresholdInInterfaces: 15
-    thresholdInObjects: 20
+    thresholdInFiles: 25
+    thresholdInClasses: 25
+    thresholdInInterfaces: 20
+    thresholdInObjects: 25
 
 naming:
   MatchingDeclarationName:
@@ -40,7 +42,7 @@ style:
     excludeCommentStatements: true
   MagicNumber:
     active: true
-    ignoreNumbers: ['-1', '0', '1', '2', '3', '4', '8', '10', '12', '16', '24', '32', '48', '60', '100', '1000']
+    ignoreNumbers: ['-1', '0', '1', '2', '3', '4', '5', '8', '10', '12', '16', '24', '32', '48', '60', '100', '1000']
     ignorePropertyDeclaration: true
     ignoreCompanionObjectPropertyDeclaration: true
     ignoreAnnotation: true

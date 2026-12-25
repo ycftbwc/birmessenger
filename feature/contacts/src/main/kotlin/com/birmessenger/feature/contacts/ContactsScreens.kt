@@ -230,7 +230,10 @@ class PeopleViewModel(
                     }
                 }
             val existing = uiState.value.people.map { it.displayName.lowercase() }.toSet()
-            names.distinct().filter { it.lowercase() !in existing }.forEach {
+            names
+                .distinct()
+                .filter { it.lowercase() !in existing }
+                .forEach {
                 peopleRepository.createPerson(id, it, notes = "Imported locally from Android Contacts")
             }
         }
