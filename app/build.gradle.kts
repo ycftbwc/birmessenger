@@ -23,8 +23,8 @@ android {
         applicationId = "com.birmessenger.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-m0"
+        versionCode = 2
+        versionName = "0.2.0-m1"
 
         if (!isReleaseAbiMode) {
             ndk {
@@ -94,6 +94,7 @@ android {
                     "META-INF/*.kotlin_module",
                     "META-INF/*.version",
                     "DebugProbesKt.bin",
+                    "org/bouncycastle/**",
                 )
         }
     }
@@ -113,14 +114,22 @@ kotlin {
 
 dependencies {
     implementation(projects.core.model)
+    implementation(projects.core.common)
+    implementation(projects.core.protocolApi)
+    implementation(projects.core.security)
+    implementation(projects.core.database)
+    implementation(projects.core.designsystem)
+    implementation(projects.core.service)
+    implementation(projects.core.telecom)
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.ui.tooling.preview)
-    debugImplementation(libs.androidx.compose.ui.tooling)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(platform(libs.koin.bom))
+    implementation(libs.koin.android)
+    implementation(libs.koin.androidx.compose)
 
     testImplementation(libs.junit)
 }

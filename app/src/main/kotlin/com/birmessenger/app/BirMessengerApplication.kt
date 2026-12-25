@@ -1,0 +1,34 @@
+package com.birmessenger.app
+
+import android.app.Application
+import com.birmessenger.core.common.commonModule
+import com.birmessenger.core.database.databaseModule
+import com.birmessenger.core.security.securityModule
+import com.birmessenger.core.service.serviceModule
+import com.birmessenger.core.telecom.telecomModule
+import org.koin.android.ext.koin.androidContext
+import org.koin.core.context.startKoin
+import org.koin.core.module.dsl.viewModelOf
+import org.koin.dsl.module
+
+val appModule =
+    module {
+        viewModelOf(::AppShellViewModel)
+    }
+
+class BirMessengerApplication : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        startKoin {
+            androidContext(this@BirMessengerApplication)
+            modules(
+                commonModule,
+                securityModule,
+                databaseModule,
+                serviceModule,
+                telecomModule,
+                appModule,
+            )
+        }
+    }
+}

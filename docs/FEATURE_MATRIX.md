@@ -12,7 +12,7 @@
 
 | Feature | Priority | Status | Notes |
 | --- | --- | --- | --- |
-| Multiple isolated identities (name, avatar, accounts, contacts, settings) | P0 | Planned | M1/M2 |
+| Multiple isolated identities (name, avatar, accounts, contacts, settings) | P0 | Done | M1: Room + SQLCipher + Identity switcher sheet (create/rename/switch/delete) |
 | Person address book with unlimited protocol addresses | P0 | Planned | M2 |
 | Manual drag-to-reorder protocol priority per person | P0 | Planned | M2 |
 | Groups/tags with inheritable default protocol priority | P0 | Planned | M2 |
@@ -26,10 +26,10 @@
 | Material 3 dynamic color, light/dark, TalkBack, font scaling, i18n strings | P0 | Planned | M1/M5 |
 | Notifications with inline reply & mark-read | P1 | Planned | M2/M5 |
 | Media picker, camera, voice messages, share-sheet target | P1 | Planned | M3/M5 |
-| SQLCipher DB + Android Keystore key wrapping + no cloud backup | P0 | Planned | M1 |
+| SQLCipher DB + Android Keystore key wrapping + no cloud backup | P0 | Done | M1: `sqlcipher-android 4.22.0` + `KeystoreKeyManager` + `allowBackup=false` |
 | Encrypted local `.birmbak` backup/export/import (Argon2id + AES-256-GCM) | P1 | Planned | M5 |
-| Self-contained `ConnectionForegroundService` + Doze/NetworkCallback + WorkManager | P0 | Planned | M1 |
-| Optional UnifiedPush wake-up enhancement (zero hard dependency) | P2 | Planned | M3/M5 |
+| Self-contained `ConnectionForegroundService` + Doze/NetworkCallback + WorkManager | P0 | Done | M1: `remoteMessaging|phoneCall|microphone` FGS + `AdaptiveKeepalivePolicy` |
+| Optional UnifiedPush wake-up enhancement (zero hard dependency) | P2 | In Progress | M1: opt-in `UnifiedPushController` (`3.3.6`); protocol push hooks in M3/M4 |
 | Optional biometric/PIN app lock & `FLAG_SECURE` | P2 | Planned | M5 |
 | Guided in-app onboarding for every protocol (zero external app prompts) | P0 | Planned | M2–M4 |
 

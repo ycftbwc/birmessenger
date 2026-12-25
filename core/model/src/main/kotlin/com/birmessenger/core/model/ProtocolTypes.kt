@@ -39,3 +39,74 @@ enum class SecurityLevel(
 
     fun isEndToEndEncrypted(): Boolean = rank >= E2EE_UNVERIFIED.rank
 }
+
+@Serializable
+enum class ConnectionState {
+    OFFLINE,
+    CONNECTING,
+    ONLINE,
+    AUTH_ERROR,
+    ERROR,
+}
+
+@Serializable
+enum class ConversationKind {
+    DIRECT,
+    GROUP,
+    CHANNEL,
+    SPACE,
+    EMAIL_THREAD,
+    MUMBLE_CHANNEL,
+}
+
+@Serializable
+enum class MessageDirection {
+    INCOMING,
+    OUTGOING,
+}
+
+@Serializable
+enum class MessageStatus {
+    SENDING,
+    SENT,
+    DELIVERED,
+    READ,
+    FAILED,
+}
+
+@Serializable
+enum class AttachmentKind {
+    IMAGE,
+    VIDEO,
+    AUDIO,
+    VOICE,
+    FILE,
+    WEBXDC,
+}
+
+@Serializable
+enum class VerificationState {
+    UNKNOWN,
+    UNVERIFIED,
+    VERIFIED,
+    CHANGED,
+}
+
+@Serializable
+enum class FallbackMode {
+    DISABLED,
+    SUGGEST,
+    AUTO_SAFE_ONLY,
+}
+
+/**
+ * Selectable encrypted SMS wire format per contact.
+ * Supports both SMSecure/Silence v3 (text SMS) and DekuSMS (binary data SMS).
+ */
+@Serializable
+enum class SmsEncryptionFormat {
+    AUTO_DETECT,
+    SMSECURE_V3,
+    DEKUSMS,
+    PLAINTEXT_ONLY,
+}
