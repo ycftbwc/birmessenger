@@ -4,19 +4,33 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.birmessenger.core.database.AccountRepository
 import com.birmessenger.core.database.BackupManager
+import com.birmessenger.core.database.CallRecordRepository
+import com.birmessenger.core.database.ConversationRepository
 import com.birmessenger.core.database.DemoSandboxSeeder
 import com.birmessenger.core.database.IdentityRepository
+import com.birmessenger.core.model.Account
 import com.birmessenger.core.model.AccountId
+import com.birmessenger.core.model.CallRecord
 import com.birmessenger.core.model.ConnectionState
+import com.birmessenger.core.model.Conversation
 import com.birmessenger.core.model.Identity
 import com.birmessenger.core.model.IdentityId
+import com.birmessenger.core.model.MessageStatus
+import com.birmessenger.core.model.ProtocolType
+import com.birmessenger.core.protocol.ActiveCallState
+import com.birmessenger.core.protocol.SendRequest
+import com.birmessenger.core.protocol.SendResult
+import com.birmessenger.core.security.AppLockPreferences
 import com.birmessenger.core.service.ConnectionCoordinator
 import com.birmessenger.core.service.ConnectivitySummary
 import com.birmessenger.core.service.UnifiedPushController
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -37,15 +51,25 @@ data class AppShellUiState(
     val activeUnifiedPushDistributor: String? = null,
     val matrixSimulatedOffline: Boolean = false,
     val backupStatus: String? = null,
+    val activeCall: ActiveCallState? = null,
+    val callHistory: List<CallRecord> = emptyList(),
+    val callableAccounts: List<Account> = emptyList(),
+    val conversations: List<Conversation> = emptyList(),
+    val biometricLockEnabled: Boolean = false,
+    val flagSecureEnabled: Boolean = false,
+    val hasPin: Boolean = false,
 )
 
 class AppShellViewModel(
     private val identityRepository: IdentityRepository,
     private val accountRepository: AccountRepository,
+    private val conversationRepository: ConversationRepository,
+    private val callRecordRepository: CallRecordRepository,
     private val demoSandboxSeeder: DemoSandboxSeeder,
     private val backupManager: BackupManager,
     private val coordinator: ConnectionCoordinator,
     private val unifiedPushController: UnifiedPushController,
+    private val appLockPreferences: AppLockPreferences,
 ) : ViewModel() {
     private val selectedTab = MutableStateFlow(ShellTab.INBOX)
     private val selectedIdentityId = MutableStateFlow<IdentityId?>(null)
@@ -53,14 +77,43 @@ class AppShellViewModel(
     private val matrixOffline = MutableStateFlow(false)
     private val backupStatus = MutableStateFlow<String?>(null)
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val activeIdentityData =
+        selectedIdentityId.flatMapLatest { id ->
+            if (id == null) {
+                flowOf(Triple(emptyList(), emptyList(), emptyList()))
+            } else {
+                combine(
+                    callRecordRepository.observeByIdentity(id),
+                    accountRepository.observeByIdentity(id),
+                    conversationRepository.observeByIdentity(id),
+                ) { calls, accounts, convs ->
+                    val callable =
+                        accounts.filter {
+                            it.protocol in setOf(ProtocolType.SIP, ProtocolType.MATRIX, ProtocolType.XMPP)
+                        }
+                    Triple(calls, callable, convs)
+                }
+            }
+        }
+
+    private val securityFlow =
+        combine(
+            appLockPreferences.biometricLockEnabled,
+            appLockPreferences.flagSecureEnabled,
+            appLockPreferences.hasPin,
+        ) { bio, secure, pin -> Triple(bio, secure, pin) }
+
     val uiState: StateFlow<AppShellUiState> =
         combine(
-            identityRepository.observeAll(),
-            selectedTab,
-            selectedIdentityId,
-            coordinator.summary,
+            combine(identityRepository.observeAll(), selectedTab, selectedIdentityId) { ids, tab, activeId ->
+                Triple(ids, tab, activeId)
+            },
+            combine(coordinator.summary, coordinator.activeCall) { sum, call -> sum to call },
             combine(pushRefresh, matrixOffline, backupStatus) { _, m, b -> m to b },
-        ) { identities, tab, activeId, connectivity, (simOffline, bakStatus) ->
+            activeIdentityData,
+            securityFlow,
+        ) { (identities, tab, activeId), (connectivity, activeCall), (simOffline, bakStatus), data, sec ->
             val resolved =
                 identities.firstOrNull { it.id == activeId }
                     ?: identities.firstOrNull { it.isDefault }
@@ -75,10 +128,17 @@ class AppShellViewModel(
                 activeUnifiedPushDistributor = unifiedPushController.savedDistributor(),
                 matrixSimulatedOffline = simOffline,
                 backupStatus = bakStatus,
+                activeCall = activeCall,
+                callHistory = data.first,
+                callableAccounts = data.second,
+                conversations = data.third,
+                biometricLockEnabled = sec.first,
+                flagSecureEnabled = sec.second,
+                hasPin = sec.third,
             )
         }.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             initialValue = AppShellUiState(),
         )
 
@@ -121,9 +181,7 @@ class AppShellViewModel(
         if (uiState.value.identities.size <= 1) return
         viewModelScope.launch {
             identityRepository.delete(identityId)
-            if (selectedIdentityId.value == identityId) {
-                selectedIdentityId.value = null
-            }
+            if (selectedIdentityId.value == identityId) selectedIdentityId.value = null
         }
     }
 
@@ -132,8 +190,81 @@ class AppShellViewModel(
             unifiedPushController.disable()
         } else {
             unifiedPushController.enableWithDistributor(distributor)
+            viewModelScope.launch { coordinator.registerUnifiedPushEndpoint(distributor) }
         }
         pushRefresh.value += 1
+    }
+
+    fun setBiometricLock(enabled: Boolean) = appLockPreferences.setBiometricLockEnabled(enabled)
+
+    fun setFlagSecure(enabled: Boolean) = appLockPreferences.setFlagSecureEnabled(enabled)
+
+    fun setPin(pin: String) {
+        if (pin.length >= MIN_PIN_LEN) appLockPreferences.setPin(pin)
+    }
+
+    fun clearPin() = appLockPreferences.clearPin()
+
+    fun verifyPin(pin: String): Boolean = appLockPreferences.verifyPin(pin)
+
+    fun isLockRequired(): Boolean = appLockPreferences.isLockRequired()
+
+    fun placeCall(
+        account: Account,
+        target: String,
+        withVideo: Boolean,
+    ) {
+        val active = uiState.value.activeIdentity ?: return
+        viewModelScope.launch {
+            coordinator.placeCall(active.id, account.id, account.protocol, target, withVideo)
+        }
+    }
+
+    fun answerCall() {
+        viewModelScope.launch { coordinator.answerCall() }
+    }
+
+    fun hangupCall() {
+        viewModelScope.launch { coordinator.hangupCall() }
+    }
+
+    fun callControl(
+        actionId: String,
+        params: Map<String, String>,
+    ) {
+        viewModelScope.launch { coordinator.updateActiveCallControl(actionId, params) }
+    }
+
+    fun sendSharedText(
+        conversation: Conversation,
+        sharedText: String,
+    ) {
+        viewModelScope.launch {
+            val session = coordinator.activeSession(conversation.accountId)
+            val msg =
+                conversationRepository.recordOutgoingMessage(
+                    conversationId = conversation.id,
+                    senderAddress = "me",
+                    senderDisplayName = "You",
+                    bodyText = sharedText,
+                    securityLevel = conversation.encryptionLevel,
+                    status = if (session != null) MessageStatus.SENDING else MessageStatus.SENT,
+                ) ?: return@launch
+            if (session != null) {
+                val res =
+                    session.sendMessage(
+                        SendRequest(
+                            localMessageId = msg.id,
+                            conversationId = conversation.id,
+                            nativeTarget = conversation.nativeConversationId,
+                            bodyText = sharedText,
+                            minimumSecurityLevel = conversation.encryptionLevel,
+                        ),
+                    )
+                val status = if (res is SendResult.Sent) MessageStatus.SENT else MessageStatus.FAILED
+                conversationRepository.updateMessageStatus(msg.id, status)
+            }
+        }
     }
 
     fun loadDemoSandbox() {
@@ -192,5 +323,10 @@ class AppShellViewModel(
                 state = if (nextOffline) ConnectionState.OFFLINE.name else ConnectionState.ONLINE.name,
             )
         }
+    }
+
+    companion object {
+        private const val STOP_TIMEOUT_MS = 5_000L
+        private const val MIN_PIN_LEN = 4
     }
 }

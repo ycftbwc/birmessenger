@@ -23,8 +23,8 @@ android {
         applicationId = "com.birmessenger.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.1.0"
+        versionCode = 20
+        versionName = "0.2.0"
         manifestPlaceholders["appAuthRedirectScheme"] = "com.birmessenger.oauth"
 
         if (!isReleaseAbiMode) {
@@ -162,6 +162,7 @@ dependencies {
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.biometric)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

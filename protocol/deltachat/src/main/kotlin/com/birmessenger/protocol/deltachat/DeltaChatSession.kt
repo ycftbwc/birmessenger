@@ -165,7 +165,8 @@ class DeltaChatSession(
                 .call("send_msg", listOf(JsonPrimitive(id), JsonPrimitive(chatId), msgObj))
                 .fold(
                     onSuccess = { res ->
-                        SendResult.Sent(res?.jsonPrimitive?.content ?: "dc_${request.localMessageId.value}", clock.nowMs(), level)
+                        val nativeId = res?.jsonPrimitive?.content ?: "dc_${request.localMessageId.value}"
+                        SendResult.Sent(nativeId, clock.nowMs(), level)
                     },
                     onFailure = { err ->
                         SendResult.Failed("DC_SEND_FAILED", SecretRedactor.redact(err.message ?: "Send failed"), true)
@@ -183,8 +184,10 @@ class DeltaChatSession(
         return withContext(dispatchers.io) {
             val msgIds =
                 rpcClient
-                    .call("get_message_ids", listOf(JsonPrimitive(id), JsonPrimitive(chatId), JsonPrimitive(0), JsonPrimitive(0)))
-                    .getOrNull()
+                    .call(
+                        "get_message_ids",
+                        listOf(JsonPrimitive(id), JsonPrimitive(chatId), JsonPrimitive(0), JsonPrimitive(0)),
+                    ).getOrNull()
                     ?.jsonArray
                     ?.takeLast(scope.limit)
                     .orEmpty()
@@ -201,17 +204,20 @@ class DeltaChatSession(
         return withContext(dispatchers.io) {
             when (action) {
                 is ProtocolAction.MarkRead -> callWithMsgId(id, action.nativeMessageId) { mid ->
-                    rpcClient.call("markseen_msgs", listOf(JsonPrimitive(id), buildJsonArray { add(JsonPrimitive(mid)) }))
+                    val ids = buildJsonArray { add(JsonPrimitive(mid)) }
+                    rpcClient.call("markseen_msgs", listOf(JsonPrimitive(id), ids))
                 }
                 is ProtocolAction.React -> callWithMsgId(id, action.nativeMessageId) { mid ->
                     val emojis = buildJsonArray { add(JsonPrimitive(action.emoji)) }
                     rpcClient.call("send_reaction", listOf(JsonPrimitive(id), JsonPrimitive(mid), emojis))
                 }
                 is ProtocolAction.Retract -> callWithMsgId(id, action.nativeMessageId) { mid ->
-                    rpcClient.call("delete_messages", listOf(JsonPrimitive(id), buildJsonArray { add(JsonPrimitive(mid)) }))
+                    val ids = buildJsonArray { add(JsonPrimitive(mid)) }
+                    rpcClient.call("delete_messages", listOf(JsonPrimitive(id), ids))
                 }
                 is ProtocolAction.Edit -> callWithMsgId(id, action.nativeMessageId) { mid ->
-                    rpcClient.call("send_edit_request", listOf(JsonPrimitive(id), JsonPrimitive(mid), JsonPrimitive(action.newBodyText)))
+                    val params = listOf(JsonPrimitive(id), JsonPrimitive(mid), JsonPrimitive(action.newBodyText))
+                    rpcClient.call("send_edit_request", params)
                 }
                 is ProtocolAction.Custom -> handleCustomAction(id, action)
                 else -> ActionResult.Error("UNSUPPORTED_ACTION", "Unsupported Delta Chat action")
@@ -223,59 +229,105 @@ class DeltaChatSession(
         id: Int,
         action: ProtocolAction.Custom,
     ): ActionResult =
+        handleChatAndGroupAction(id, action)
+            ?: handleBackupAndWebxdcAction(id, action)
+            ?: ActionResult.Error("UNSUPPORTED_ACTION", "Unknown Delta Chat action: ${action.actionId}")
+
+    private suspend fun handleChatAndGroupAction(
+        id: Int,
+        action: ProtocolAction.Custom,
+    ): ActionResult? =
         when (action.actionId) {
             "get_securejoin_qr" -> {
                 val chatId = action.params["chat_id"]?.toIntOrNull()
-                val args = if (chatId != null) listOf(JsonPrimitive(id), JsonPrimitive(chatId)) else listOf(JsonPrimitive(id))
+                val args =
+                    if (chatId != null) {
+                        listOf(JsonPrimitive(id), JsonPrimitive(chatId))
+                    } else {
+                        listOf(JsonPrimitive(id))
+                    }
                 rpcToOk("get_chat_securejoin_qr_code", args, "qr")
             }
-            "secure_join" -> rpcToOk("secure_join", listOf(JsonPrimitive(id), JsonPrimitive(action.params["qr"].orEmpty())), "chat_id")
-            "create_verified_group" ->
-                rpcToOk(
-                    "create_group_chat",
-                    listOf(JsonPrimitive(id), JsonPrimitive(action.params["name"].orEmpty()), JsonPrimitive(true)),
-                    "chat_id",
-                )
+            "secure_join" -> {
+                val qr = action.params["qr"].orEmpty()
+                rpcToOk("secure_join", listOf(JsonPrimitive(id), JsonPrimitive(qr)), "chat_id")
+            }
+            "create_verified_group" -> {
+                val name = action.params["name"].orEmpty()
+                val args = listOf(JsonPrimitive(id), JsonPrimitive(name), JsonPrimitive(true))
+                rpcToOk("create_group_chat", args, "chat_id")
+            }
             "create_broadcast" ->
                 rpcToOk("create_broadcast_list", listOf(JsonPrimitive(id)), "chat_id")
             "set_disappearing_timer" -> {
-                val chatId = action.params["chat_id"]?.toIntOrNull() ?: return ActionResult.Error("BAD_ID", "Bad chat_id")
+                val chatId =
+                    action.params["chat_id"]?.toIntOrNull()
+                        ?: return ActionResult.Error("BAD_ID", "Bad chat_id")
                 val secs = action.params["seconds"]?.toIntOrNull() ?: 0
-                rpcToOk("set_chat_ephemeral_timer", listOf(JsonPrimitive(id), JsonPrimitive(chatId), JsonPrimitive(secs)), "ok")
+                val params = listOf(JsonPrimitive(id), JsonPrimitive(chatId), JsonPrimitive(secs))
+                rpcToOk("set_chat_ephemeral_timer", params, "ok")
             }
-            "export_core_backup" ->
-                rpcToOk("export_backup", listOf(JsonPrimitive(id), JsonPrimitive(action.params["dir"].orEmpty())), "path")
-            "import_core_backup" ->
-                rpcToOk("import_backup", listOf(JsonPrimitive(id), JsonPrimitive(action.params["path"].orEmpty())), "ok")
-            "provide_second_device_qr" ->
-                rpcToOk("provide_backup", listOf(JsonPrimitive(id)), "qr")
+            "create_chat_by_email" -> createChatByEmail(id, action.params["email"].orEmpty())
+            "send_location" -> {
+                val chatId =
+                    action.params["chat_id"]?.toIntOrNull()
+                        ?: return ActionResult.Error("BAD_ID", "Bad chat_id")
+                val lat = action.params["lat"]?.toDoubleOrNull() ?: 0.0
+                val lon = action.params["lon"]?.toDoubleOrNull() ?: 0.0
+                val obj =
+                    buildJsonObject {
+                        put("text", "📍 $lat, $lon")
+                        put("location", "$lat,$lon")
+                    }
+                rpcToOk("send_msg", listOf(JsonPrimitive(id), JsonPrimitive(chatId), obj), "msg_id")
+            }
+            else -> null
+        }
+
+    private suspend fun handleBackupAndWebxdcAction(
+        id: Int,
+        action: ProtocolAction.Custom,
+    ): ActionResult? =
+        when (action.actionId) {
+            "export_core_backup" -> {
+                val dir = action.params["dir"].orEmpty()
+                rpcToOk("export_backup", listOf(JsonPrimitive(id), JsonPrimitive(dir)), "path")
+            }
+            "import_core_backup" -> {
+                val path = action.params["path"].orEmpty()
+                rpcToOk("import_backup", listOf(JsonPrimitive(id), JsonPrimitive(path)), "ok")
+            }
+            "provide_second_device_qr" -> rpcToOk("provide_backup", listOf(JsonPrimitive(id)), "qr")
             "send_webxdc_update" -> {
                 val mid = action.params["msg_id"]?.toIntOrNull() ?: return ActionResult.Error("BAD_ID", "Bad msg_id")
                 val updateJson = action.params["update_json"].orEmpty()
                 val desc = action.params["description"].orEmpty()
-                rpcToOk("send_webxdc_status_update", listOf(JsonPrimitive(id), JsonPrimitive(mid), JsonPrimitive(updateJson), JsonPrimitive(desc)), "ok")
+                val args =
+                    listOf(JsonPrimitive(id), JsonPrimitive(mid), JsonPrimitive(updateJson), JsonPrimitive(desc))
+                rpcToOk("send_webxdc_status_update", args, "ok")
             }
             "get_webxdc_updates" -> {
                 val mid = action.params["msg_id"]?.toIntOrNull() ?: return ActionResult.Error("BAD_ID", "Bad msg_id")
                 val last = action.params["last_serial"]?.toIntOrNull() ?: 0
-                rpcToOk("get_webxdc_status_updates", listOf(JsonPrimitive(id), JsonPrimitive(mid), JsonPrimitive(last)), "updates")
+                val args = listOf(JsonPrimitive(id), JsonPrimitive(mid), JsonPrimitive(last))
+                rpcToOk("get_webxdc_status_updates", args, "updates")
             }
-            "create_chat_by_email" -> {
-                val email = action.params["email"].orEmpty()
-                val contactId =
-                    rpcClient.call("create_contact", listOf(JsonPrimitive(id), JsonPrimitive(email), JsonPrimitive(email)))
-                        .getOrNull()?.jsonPrimitive?.intOrNull ?: return ActionResult.Error("CONTACT_FAIL", "Could not create contact")
-                rpcToOk("create_chat_by_contact_id", listOf(JsonPrimitive(id), JsonPrimitive(contactId)), "chat_id")
-            }
-            "send_location" -> {
-                val chatId = action.params["chat_id"]?.toIntOrNull() ?: return ActionResult.Error("BAD_ID", "Bad chat_id")
-                val lat = action.params["lat"]?.toDoubleOrNull() ?: 0.0
-                val lon = action.params["lon"]?.toDoubleOrNull() ?: 0.0
-                val obj = buildJsonObject { put("text", "📍 $lat, $lon"); put("location", "$lat,$lon") }
-                rpcToOk("send_msg", listOf(JsonPrimitive(id), JsonPrimitive(chatId), obj), "msg_id")
-            }
-            else -> ActionResult.Error("UNSUPPORTED_ACTION", "Unknown Delta Chat action: ${action.actionId}")
+            else -> null
         }
+
+    private suspend fun createChatByEmail(
+        id: Int,
+        email: String,
+    ): ActionResult {
+        val contactId =
+            rpcClient
+                .call("create_contact", listOf(JsonPrimitive(id), JsonPrimitive(email), JsonPrimitive(email)))
+                .getOrNull()
+                ?.jsonPrimitive
+                ?.intOrNull
+                ?: return ActionResult.Error("CONTACT_FAIL", "Could not create contact")
+        return rpcToOk("create_chat_by_contact_id", listOf(JsonPrimitive(id), JsonPrimitive(contactId)), "chat_id")
+    }
 
     private suspend fun rpcToOk(
         method: String,
@@ -295,7 +347,9 @@ class DeltaChatSession(
         val mid = rawId.toIntOrNull() ?: return ActionResult.Error("BAD_ID", "Bad msg id")
         return block(mid).fold(
             onSuccess = { ActionResult.Ok() },
-            onFailure = { ActionResult.Error("DC_ACTION_FAILED", SecretRedactor.redact(it.message ?: "Action failed")) },
+            onFailure = {
+                ActionResult.Error("DC_ACTION_FAILED", SecretRedactor.redact(it.message ?: "Action failed"))
+            },
         )
     }
 
@@ -322,8 +376,12 @@ class DeltaChatSession(
     private suspend fun syncChatList(dcAccId: Int) {
         val entries =
             rpcClient
-                .call("get_chatlist_entries", listOf(JsonPrimitive(dcAccId), JsonPrimitive(0), JsonPrimitive(""), JsonPrimitive(0)))
-                .getOrNull()?.jsonArray.orEmpty()
+                .call(
+                    "get_chatlist_entries",
+                    listOf(JsonPrimitive(dcAccId), JsonPrimitive(0), JsonPrimitive(""), JsonPrimitive(0)),
+                ).getOrNull()
+                ?.jsonArray
+                .orEmpty()
         entries.forEach { el ->
             val chatId = el.jsonPrimitive.intOrNull ?: return@forEach
             val info =

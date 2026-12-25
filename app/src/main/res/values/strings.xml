@@ -31,4 +31,12 @@
     <string name="security_title">Storage &amp; encryption</string>
     <string name="security_body">Database encrypted with SQLCipher 4.22 + Android Keystore. Cloud backup disabled.</string>
     <string name="offline_banner">Offline — messages will queue safely until network returns</string>
+    <string name="app_lock_title">App lock &amp; screen privacy</string>
+    <string name="app_lock_biometric">Require biometric / device lock</string>
+    <string name="app_lock_flag_secure">Block screenshots (FLAG_SECURE)</string>
+    <string name="share_target_title">Share to conversation</string>
+    <string name="sms_role_title">Default SMS App (ROLE_SMS)</string>
+    <string name="backup_title">Encrypted Local Backup (.birmbak)</string>
+    <string name="backup_export">Export</string>
+    <string name="backup_restore">Restore</string>
 </resources>

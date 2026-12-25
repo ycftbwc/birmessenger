@@ -7,6 +7,7 @@ import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.CallSplit
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DragHandle
 import androidx.compose.material.icons.outlined.Merge
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -48,11 +50,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.ContextCompat
@@ -493,41 +497,14 @@ fun PersonDetailScreen(
             }
 
             itemsIndexed(addresses, key = { _, item -> item.id.value }) { index, addr ->
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(BirSpacing.Medium),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("#${index + 1}", fontWeight = FontWeight.Bold)
-                        Spacer(modifier = Modifier.width(BirSpacing.Small))
-                        ProtocolBadge(addr.protocol)
-                        Spacer(modifier = Modifier.width(BirSpacing.Small))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(addr.nativeAddress, style = MaterialTheme.typography.bodyMedium)
-                        }
-                        IconButton(
-                            onClick = { viewModel.moveAddress(person.id, addresses, index, index - 1) },
-                            enabled = index > 0,
-                        ) {
-                            Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move up")
-                        }
-                        IconButton(
-                            onClick = { viewModel.moveAddress(person.id, addresses, index, index + 1) },
-                            enabled = index < addresses.lastIndex,
-                        ) {
-                            Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move down")
-                        }
-                        IconButton(
-                            onClick = { viewModel.splitAddress(addr, addr.nativeAddress) },
-                            enabled = addresses.size > 1,
-                        ) {
-                            Icon(Icons.Outlined.CallSplit, contentDescription = "Split to new person")
-                        }
-                        IconButton(onClick = { viewModel.removeAddress(addr.id) }) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove address")
-                        }
-                    }
-                }
+                PriorityAddressCard(
+                    index = index,
+                    addr = addr,
+                    total = addresses.size,
+                    onMove = { toIndex -> viewModel.moveAddress(person.id, addresses, index, toIndex) },
+                    onSplit = { viewModel.splitAddress(addr, addr.nativeAddress) },
+                    onRemove = { viewModel.removeAddress(addr.id) },
+                )
             }
         }
     }
@@ -544,33 +521,104 @@ fun PersonDetailScreen(
     }
 
     if (showMergeDialog && person != null) {
-        val candidates = state.people.filter { it.id != person.id }
-        AlertDialog(
-            onDismissRequest = { showMergeDialog = false },
-            title = { Text("Merge ${person.displayName} into…") },
-            text = {
-                Column {
-                    candidates.forEach { target ->
-                        TextButton(
-                            onClick = {
-                                viewModel.mergeInto(person.id, target.id)
-                                showMergeDialog = false
-                                onBack()
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(target.displayName)
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showMergeDialog = false }) { Text("Cancel") }
+        MergePersonDialog(
+            person = person,
+            candidates = state.people.filter { it.id != person.id },
+            onDismiss = { showMergeDialog = false },
+            onMergeInto = { targetId ->
+                viewModel.mergeInto(person.id, targetId)
+                showMergeDialog = false
+                onBack()
             },
         )
     }
 }
+
+@Composable
+private fun PriorityAddressCard(
+    index: Int,
+    addr: PersonAddress,
+    total: Int,
+    onMove: (Int) -> Unit,
+    onSplit: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    var dragOffsetY by remember(addr.id) { mutableFloatStateOf(0f) }
+    Card(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .pointerInput(total, index) {
+                    detectDragGesturesAfterLongPress(
+                        onDragEnd = { dragOffsetY = 0f },
+                        onDragCancel = { dragOffsetY = 0f },
+                    ) { change, dragAmount ->
+                        change.consume()
+                        dragOffsetY += dragAmount.y
+                        if (dragOffsetY > DRAG_REORDER_THRESHOLD_PX && index < total - 1) {
+                            onMove(index + 1)
+                            dragOffsetY = 0f
+                        } else if (dragOffsetY < -DRAG_REORDER_THRESHOLD_PX && index > 0) {
+                            onMove(index - 1)
+                            dragOffsetY = 0f
+                        }
+                    }
+                },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(BirSpacing.Medium),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.DragHandle, contentDescription = "Drag to reorder")
+            Spacer(modifier = Modifier.width(BirSpacing.XSmall))
+            Text("#${index + 1}", fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.width(BirSpacing.Small))
+            ProtocolBadge(addr.protocol)
+            Spacer(modifier = Modifier.width(BirSpacing.Small))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(addr.nativeAddress, style = MaterialTheme.typography.bodyMedium)
+            }
+            IconButton(onClick = { onMove(index - 1) }, enabled = index > 0) {
+                Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move up")
+            }
+            IconButton(onClick = { onMove(index + 1) }, enabled = index < total - 1) {
+                Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move down")
+            }
+            IconButton(onClick = onSplit, enabled = total > 1) {
+                Icon(Icons.Outlined.CallSplit, contentDescription = "Split to new person")
+            }
+            IconButton(onClick = onRemove) {
+                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove address")
+            }
+        }
+    }
+}
+
+@Composable
+private fun MergePersonDialog(
+    person: Person,
+    candidates: List<Person>,
+    onDismiss: () -> Unit,
+    onMergeInto: (PersonId) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Merge ${person.displayName} into…") },
+        text = {
+            Column {
+                candidates.forEach { target ->
+                    TextButton(onClick = { onMergeInto(target.id) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(target.displayName)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+private const val DRAG_REORDER_THRESHOLD_PX = 72f
 
 @Composable
 private fun SimpleNameDialog(

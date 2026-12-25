@@ -56,3 +56,9 @@
 -dontwarn com.klinker.**
 -dontwarn com.android.mms.**
 -dontwarn org.fossify.**
+-keep class androidx.biometric.** { *; }
+-dontwarn androidx.biometric.**
+-keep class org.whispersystems.libsignal.** { *; }
+-keep class org.bouncycastle.cms.** { *; }
+-keep class org.bouncycastle.cert.** { *; }
+-keep class org.bouncycastle.operator.** { *; }

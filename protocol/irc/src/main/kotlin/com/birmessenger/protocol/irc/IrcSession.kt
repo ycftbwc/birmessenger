@@ -375,6 +375,11 @@ class IrcSession(
 
     private fun handleIncoming(msg: IrcMessage) {
         if (msg.command != "BATCH" && batchAccumulator.tryAppend(msg)) return
+        if (handleAuthOrWelcome(msg)) return
+        handleChannelOrMessage(msg)
+    }
+
+    private fun handleAuthOrWelcome(msg: IrcMessage): Boolean {
         when (msg.command) {
             "PING" -> sendRaw("PONG :${msg.trailing.orEmpty()}")
             "CAP" -> handleCap(msg)
@@ -389,12 +394,22 @@ class IrcSession(
                 autoJoinList.forEach { sendRaw("JOIN $it") }
                 if ("soju.im/bouncer-networks" in negotiatedCaps) sendRaw("BOUNCER LISTNETWORKS")
             }
+            else -> return false
+        }
+        return true
+    }
+
+    private fun handleChannelOrMessage(msg: IrcMessage) {
+        when (msg.command) {
             "BATCH" -> handleBatch(msg)
             "BOUNCER" -> batchAccumulator.parseSojuNetwork(msg)?.let { (id, name) -> bouncerNetworks[id] = name }
             "PRIVMSG", "NOTICE" -> handlePrivmsg(msg)
             "TAGMSG" -> handleTagmsg(msg)
             "TOPIC", "332" -> handleTopic(msg)
-            "MODE" -> if (msg.params.size >= 2) channelTracker.setModes(msg.params[0], msg.params.drop(1).joinToString(" "))
+            "MODE" ->
+                if (msg.params.size >= 2) {
+                    channelTracker.setModes(msg.params[0], msg.params.drop(1).joinToString(" "))
+                }
             "JOIN", "PART", "NICK", "AWAY", "ACCOUNT", "SETNAME", "353" -> handleStateEvent(msg)
             "FAIL", "WARN", "NOTE" -> {
                 val detail = msg.params.joinToString(" ")
@@ -517,7 +532,8 @@ class IrcSession(
                 sendRaw("AUTHENTICATE *")
             } else {
                 saslExpectedServerSig = computed.second
-                sendRaw("AUTHENTICATE ${Base64.getEncoder().encodeToString(computed.first.toByteArray(Charsets.UTF_8))}")
+                val b64 = Base64.getEncoder().encodeToString(computed.first.toByteArray(Charsets.UTF_8))
+                sendRaw("AUTHENTICATE $b64")
             }
         }
     }

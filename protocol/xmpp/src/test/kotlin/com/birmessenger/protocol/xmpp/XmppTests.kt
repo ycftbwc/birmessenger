@@ -56,7 +56,8 @@ class XmppCustomXepsTest {
 
         assertTrue(XmppCustomXeps.buildOmemo2HeaderXml(1, "aXY=", "cGF5").contains(XmppCustomXeps.NS_OMEMO_2))
         assertTrue(XmppCustomXeps.buildBookmark2Xml("Dev", "alice", true).contains(XmppCustomXeps.NS_BOOKMARKS_2))
-        assertTrue(XmppCustomXeps.buildJingleFileTransferXml("doc.pdf", 1024, "application/pdf", "aa==").contains(XmppCustomXeps.NS_JINGLE_FT))
+        val ftXml = XmppCustomXeps.buildJingleFileTransferXml("doc.pdf", 1024, "application/pdf", "aa==")
+        assertTrue(ftXml.contains(XmppCustomXeps.NS_JINGLE_FT))
         assertTrue(XmppCustomXeps.buildMujiInviteXml("room@conf.example.org", true).contains(XmppCustomXeps.NS_MUJI))
         assertTrue(XmppCustomXeps.buildPushEnableXml("push.example.org", "node1").contains(XmppCustomXeps.NS_PUSH))
     }

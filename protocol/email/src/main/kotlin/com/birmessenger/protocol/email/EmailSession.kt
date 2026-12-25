@@ -199,7 +199,10 @@ class EmailSession(
             val activeJmap = jmapSession
             if (activeJmap != null) {
                 val secret = readCredential().orEmpty()
-                val ids = jmapClient.queryRecentEmailIds(activeJmap, "Bearer $secret", scope.limit).getOrDefault(emptyList())
+                val ids =
+                    jmapClient
+                        .queryRecentEmailIds(activeJmap, "Bearer $secret", scope.limit)
+                        .getOrDefault(emptyList())
                 val summaries = jmapClient.getEmails(activeJmap, "Bearer $secret", ids).getOrDefault(emptyList())
                 val mapped =
                     summaries.map { em ->
@@ -233,20 +236,40 @@ class EmailSession(
         }
 
     private suspend fun handleCustomAction(action: ProtocolAction.Custom): ActionResult =
+        handleFolderAndFlagAction(action)
+            ?: handleKeyAction(action)
+            ?: ActionResult.Error("UNSUPPORTED_ACTION", "Unknown Email action: ${action.actionId}")
+
+    private fun handleFolderAndFlagAction(action: ProtocolAction.Custom): ActionResult? =
         when (action.actionId) {
             "list_folders" -> listFolders()
             "select_folder" -> {
                 selectedFolder = action.params["folder"].orEmpty().ifBlank { "INBOX" }
                 ActionResult.Ok(mapOf("folder" to selectedFolder))
             }
-            "set_starred" -> setMessageFlag(action.params["msg_id"].orEmpty(), Flags.Flag.FLAGGED, action.params["enabled"] != "false")
-            "set_read" -> setMessageFlag(action.params["msg_id"].orEmpty(), Flags.Flag.SEEN, action.params["enabled"] != "false")
+            "set_starred" -> {
+                val enabled = action.params["enabled"] != "false"
+                setMessageFlag(action.params["msg_id"].orEmpty(), Flags.Flag.FLAGGED, enabled)
+            }
+            "set_read" -> {
+                val enabled = action.params["enabled"] != "false"
+                setMessageFlag(action.params["msg_id"].orEmpty(), Flags.Flag.SEEN, enabled)
+            }
             "delete_message" -> setMessageFlag(action.params["msg_id"].orEmpty(), Flags.Flag.DELETED, true)
             "archive_message" -> moveMessage(action.params["msg_id"].orEmpty(), action.params["dest"] ?: "Archive")
             "mark_spam" -> moveMessage(action.params["msg_id"].orEmpty(), action.params["dest"] ?: "Junk")
             "move_message" -> moveMessage(action.params["msg_id"].orEmpty(), action.params["dest"].orEmpty())
+            "capabilities" -> ActionResult.Ok(mapOf("caps" to detectedCapabilities.sorted().joinToString(",")))
+            else -> null
+        }
+
+    private fun handleKeyAction(action: ProtocolAction.Custom): ActionResult? =
+        when (action.actionId) {
             "wkd_lookup" -> lookupKey(EmailCryptoExtensions.buildWkdUrl(action.params["email"].orEmpty()))
-            "hkp_lookup" -> lookupKey(EmailCryptoExtensions.buildHkpUrl(action.params["email"].orEmpty(), config.hkpServer))
+            "hkp_lookup" -> {
+                val email = action.params["email"].orEmpty()
+                lookupKey(EmailCryptoExtensions.buildHkpUrl(email, config.hkpServer))
+            }
             "export_pgp_key" -> ActionResult.Ok(mapOf("public_key" to ownPublicPgpKey.orEmpty()))
             "import_pgp_key" -> {
                 val addr = action.params["email"].orEmpty().lowercase()
@@ -258,8 +281,7 @@ class EmailSession(
                     ActionResult.Error("BAD_KEY", "Invalid armored OpenPGP public key")
                 }
             }
-            "capabilities" -> ActionResult.Ok(mapOf("caps" to detectedCapabilities.sorted().joinToString(",")))
-            else -> ActionResult.Error("UNSUPPORTED_ACTION", "Unknown Email action: ${action.actionId}")
+            else -> null
         }
 
     private fun buildOutgoingMime(
@@ -276,10 +298,20 @@ class EmailSession(
         val mime =
             if (canPgp && pgpMode == "PGP_MIME") {
                 val armored = OpenPgpEngine.encryptAndSign(request.bodyText, recipientKey!!, ownSecret!!)
-                EmailCryptoExtensions.buildPgpMimeEncryptedMessage(smtpSession, email, request.nativeTarget, subjectText, armored)
+                EmailCryptoExtensions.buildPgpMimeEncryptedMessage(
+                    smtpSession,
+                    email,
+                    request.nativeTarget,
+                    subjectText,
+                    armored,
+                )
             } else {
                 val bodyText =
-                    if (canPgp) OpenPgpEngine.encryptAndSign(request.bodyText, recipientKey!!, ownSecret!!) else request.bodyText
+                    if (canPgp) {
+                        OpenPgpEngine.encryptAndSign(request.bodyText, recipientKey!!, ownSecret!!)
+                    } else {
+                        request.bodyText
+                    }
                 MimeMessage(smtpSession).apply {
                     setFrom(InternetAddress(email))
                     setRecipients(MailMessage.RecipientType.TO, InternetAddress.parse(request.nativeTarget))
@@ -417,7 +449,9 @@ class EmailSession(
             val folder = store.getFolder(selectedFolder)
             folder.open(Folder.READ_WRITE)
             try {
-                folder.messages.firstOrNull { it.getHeader("Message-ID")?.firstOrNull() == msgId }?.setFlag(flag, enabled)
+                folder.messages
+                    .firstOrNull { it.getHeader("Message-ID")?.firstOrNull() == msgId }
+                    ?.setFlag(flag, enabled)
             } finally {
                 folder.close(flag == Flags.Flag.DELETED)
             }
@@ -452,7 +486,9 @@ class EmailSession(
         if (url.isNullOrBlank()) return ActionResult.Error("BAD_EMAIL", "Invalid email for key lookup")
         return EmailCryptoExtensions.fetchKeyFromUrl(url).fold(
             onSuccess = { ActionResult.Ok(mapOf("public_key" to it, "url" to url)) },
-            onFailure = { ActionResult.Error("LOOKUP_FAILED", SecretRedactor.redact(it.message ?: "Key lookup failed")) },
+            onFailure = {
+                ActionResult.Error("LOOKUP_FAILED", SecretRedactor.redact(it.message ?: "Key lookup failed"))
+            },
         )
     }
 

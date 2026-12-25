@@ -199,7 +199,11 @@ class XmppSession(
             val targetJid =
                 runCatching { JidCreate.bareFrom(request.nativeTarget) }
                     .getOrElse {
-                        return@withContext SendResult.Failed("INVALID_JID", "Invalid JID: ${request.nativeTarget}", false)
+                        return@withContext SendResult.Failed(
+                            "INVALID_JID",
+                            "Invalid JID: ${request.nativeTarget}",
+                            false,
+                        )
                     }
             if (request.minimumSecurityLevel >= SecurityLevel.E2EE_UNVERIFIED) {
                 sendOmemoMessage(conn, targetJid, request)
@@ -256,7 +260,8 @@ class XmppSession(
                     is ProtocolAction.Retract -> sendRetract(conn, action.nativeConversationId, action.nativeMessageId)
                     is ProtocolAction.Edit -> sendEdit(conn, action)
                     is ProtocolAction.RegisterPush -> {
-                        val pushXml = XmppCustomXeps.buildPushEnableXml("push.${XmppJidValidator.extractDomain(account.address)}", action.endpoint)
+                        val domain = XmppJidValidator.extractDomain(account.address)
+                        val pushXml = XmppCustomXeps.buildPushEnableXml("push.$domain", action.endpoint)
                         ActionResult.Ok(mapOf("push_xml" to pushXml))
                     }
                     is ProtocolAction.Custom -> handleCustomAction(conn, action)
@@ -285,12 +290,13 @@ class XmppSession(
             }
             "join_muc" -> joinMuc(conn, action.params["room"].orEmpty(), action.params["nick"].orEmpty())
             "leave_muc" -> {
-                val muc = MultiUserChatManager.getInstanceFor(conn).getMultiUserChat(JidCreate.entityBareFrom(action.params["room"].orEmpty()))
-                muc.leave()
+                val roomJid = JidCreate.entityBareFrom(action.params["room"].orEmpty())
+                MultiUserChatManager.getInstanceFor(conn).getMultiUserChat(roomJid).leave()
                 ActionResult.Ok()
             }
             "list_bookmarks" -> {
-                val list = BookmarkManager.getBookmarkManager(conn).bookmarkedConferences.joinToString(",") { it.jid.toString() }
+                val mgr = BookmarkManager.getBookmarkManager(conn)
+                val list = mgr.bookmarkedConferences.joinToString(",") { it.jid.toString() }
                 ActionResult.Ok(mapOf("bookmarks" to list))
             }
             "register_account" -> {
@@ -309,13 +315,16 @@ class XmppSession(
                 ActionResult.Ok()
             }
             "start_muji_call" -> {
-                val xml = XmppCustomXeps.buildMujiInviteXml(action.params["room"].orEmpty(), action.params["video"] == "true")
+                val room = action.params["room"].orEmpty()
+                val xml = XmppCustomXeps.buildMujiInviteXml(room, action.params["video"] == "true")
                 ActionResult.Ok(mapOf("muji_xml" to xml))
             }
             "jingle_file_transfer" -> {
                 val f = File(action.params["path"].orEmpty())
-                val hash = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(f.readBytes()))
-                val xml = XmppCustomXeps.buildJingleFileTransferXml(f.name, f.length(), "application/octet-stream", hash)
+                val digest = MessageDigest.getInstance("SHA-256").digest(f.readBytes())
+                val hash = Base64.getEncoder().encodeToString(digest)
+                val xml =
+                    XmppCustomXeps.buildJingleFileTransferXml(f.name, f.length(), "application/octet-stream", hash)
                 ActionResult.Ok(mapOf("jingle_ft_xml" to xml))
             }
             else -> ActionResult.Error("UNSUPPORTED_ACTION", "Unsupported XMPP action: ${action.actionId}")
@@ -351,7 +360,8 @@ class XmppSession(
         val finalNick = nick.ifBlank { account.address.substringBefore('@') }
         muc.join(Resourcepart.from(finalNick))
         runCatching {
-            BookmarkManager.getBookmarkManager(conn).addBookmarkedConference(roomStr, roomJid, true, Resourcepart.from(finalNick), null)
+            val bm = BookmarkManager.getBookmarkManager(conn)
+            bm.addBookmarkedConference(roomStr, roomJid, true, Resourcepart.from(finalNick), null)
         }
         _events.tryEmit(
             ProtocolEvent.ConversationUpserted(
@@ -416,7 +426,11 @@ class XmppSession(
             val sent = omemo.encrypt(targetJid, request.bodyText)
             val stanza = sent.buildMessage(StanzaBuilder.buildMessage(request.localMessageId.value), targetJid)
             conn.sendStanza(stanza)
-            SendResult.Sent(stanza.stanzaId ?: request.localMessageId.value, clock.nowMs(), SecurityLevel.E2EE_UNVERIFIED)
+            SendResult.Sent(
+                stanza.stanzaId ?: request.localMessageId.value,
+                clock.nowMs(),
+                SecurityLevel.E2EE_UNVERIFIED,
+            )
         }.getOrElse { err ->
             SendResult.Failed(
                 code = "ENCRYPTION_UNAVAILABLE",
@@ -450,7 +464,11 @@ class XmppSession(
             }
             val message = builder.build()
             conn.sendStanza(message)
-            SendResult.Sent(message.stanzaId ?: request.localMessageId.value, clock.nowMs(), SecurityLevel.TRANSPORT_TLS)
+            SendResult.Sent(
+                message.stanzaId ?: request.localMessageId.value,
+                clock.nowMs(),
+                SecurityLevel.TRANSPORT_TLS,
+            )
         }.getOrElse { err ->
             SendResult.Failed("XMPP_SEND_FAILED", SecretRedactor.redact(err.message ?: "Send failed"), true)
         }
@@ -460,7 +478,11 @@ class XmppSession(
         toStr: String,
         msgId: String,
     ): ActionResult {
-        val ext = StandardExtensionElement.builder("displayed", XmppCustomXeps.NS_CHAT_MARKERS).addAttribute("id", msgId).build()
+        val ext =
+            StandardExtensionElement
+                .builder("displayed", XmppCustomXeps.NS_CHAT_MARKERS)
+                .addAttribute("id", msgId)
+                .build()
         conn.sendStanza(StanzaBuilder.buildMessage().to(JidCreate.bareFrom(toStr)).addExtension(ext).build())
         return ActionResult.Ok()
     }
@@ -471,7 +493,8 @@ class XmppSession(
         isTyping: Boolean,
     ): ActionResult {
         val chat = ChatManager.getInstanceFor(conn).chatWith(JidCreate.entityBareFrom(toStr))
-        ChatStateManager.getInstance(conn).setCurrentState(if (isTyping) ChatState.composing else ChatState.active, chat)
+        val chatState = if (isTyping) ChatState.composing else ChatState.active
+        ChatStateManager.getInstance(conn).setCurrentState(chatState, chat)
         return ActionResult.Ok()
     }
 
@@ -485,7 +508,13 @@ class XmppSession(
                 .addAttribute("id", action.nativeMessageId)
                 .addElement("reaction", action.emoji)
                 .build()
-        conn.sendStanza(StanzaBuilder.buildMessage().to(JidCreate.bareFrom(action.nativeConversationId)).addExtension(ext).build())
+        val msg =
+            StanzaBuilder
+                .buildMessage()
+                .to(JidCreate.bareFrom(action.nativeConversationId))
+                .addExtension(ext)
+                .build()
+        conn.sendStanza(msg)
         return ActionResult.Ok()
     }
 
@@ -494,7 +523,11 @@ class XmppSession(
         toStr: String,
         msgId: String,
     ): ActionResult {
-        val ext = StandardExtensionElement.builder("retract", XmppCustomXeps.NS_RETRACT).addAttribute("id", msgId).build()
+        val ext =
+            StandardExtensionElement
+                .builder("retract", XmppCustomXeps.NS_RETRACT)
+                .addAttribute("id", msgId)
+                .build()
         conn.sendStanza(StanzaBuilder.buildMessage().to(JidCreate.bareFrom(toStr)).addExtension(ext).build())
         return ActionResult.Ok()
     }
@@ -503,7 +536,11 @@ class XmppSession(
         conn: XMPPTCPConnection,
         action: ProtocolAction.Edit,
     ): ActionResult {
-        val ext = StandardExtensionElement.builder("replace", XmppCustomXeps.NS_CORRECT).addAttribute("id", action.nativeMessageId).build()
+        val ext =
+            StandardExtensionElement
+                .builder("replace", XmppCustomXeps.NS_CORRECT)
+                .addAttribute("id", action.nativeMessageId)
+                .build()
         val msg =
             StanzaBuilder
                 .buildMessage()
@@ -565,7 +602,8 @@ class XmppSession(
                 ) {
                     val body = decryptedMessage.body ?: return
                     val sender = stanza.from?.asBareJid()?.toString().orEmpty()
-                    emitIncoming(sender, stanza.stanzaId ?: clock.nowMs().toString(), body, SecurityLevel.E2EE_UNVERIFIED)
+                    val id = stanza.stanzaId ?: clock.nowMs().toString()
+                    emitIncoming(sender, id, body, SecurityLevel.E2EE_UNVERIFIED)
                 }
 
                 override fun onOmemoCarbonCopyReceived(
@@ -576,7 +614,8 @@ class XmppSession(
                 ) {
                     val body = decryptedCarbonCopy.body ?: return
                     val sender = carbonCopy.from?.asBareJid()?.toString().orEmpty()
-                    emitIncoming(sender, carbonCopy.stanzaId ?: clock.nowMs().toString(), body, SecurityLevel.E2EE_UNVERIFIED)
+                    val id = carbonCopy.stanzaId ?: clock.nowMs().toString()
+                    emitIncoming(sender, id, body, SecurityLevel.E2EE_UNVERIFIED)
                 }
             },
         )
@@ -600,7 +639,8 @@ class XmppSession(
     }
 
     private fun loadTrustStore() {
-        val f = File(context.noBackupFilesDir, "xmpp_omemo/${account.identityId.value}/${account.id.value}_trust.properties")
+        val rel = "xmpp_omemo/${account.identityId.value}/${account.id.value}_trust.properties"
+        val f = File(context.noBackupFilesDir, rel)
         trustFile = f
         if (!f.exists()) return
         val props = Properties().apply { f.inputStream().use(::load) }
@@ -622,8 +662,10 @@ class XmppSession(
             if (!omemoServiceInitialized) {
                 SignalOmemoService.acknowledgeLicense()
                 SignalOmemoService.setup()
-                val dir = File(context.noBackupFilesDir, "xmpp_omemo/${account.identityId.value}/${account.id.value}").apply { mkdirs() }
-                (SignalOmemoService.getInstance() as SignalOmemoService).setOmemoStoreBackend(SignalFileBasedOmemoStore(dir))
+                val rel = "xmpp_omemo/${account.identityId.value}/${account.id.value}"
+                val dir = File(context.noBackupFilesDir, rel).apply { mkdirs() }
+                val service = SignalOmemoService.getInstance() as SignalOmemoService
+                service.setOmemoStoreBackend(SignalFileBasedOmemoStore(dir))
                 omemoServiceInitialized = true
             }
         }

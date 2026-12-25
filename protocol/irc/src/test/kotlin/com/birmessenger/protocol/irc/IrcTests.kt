@@ -47,7 +47,10 @@ class IrcTests {
 
         assertTrue(IrcHighlightMatcher.isMentioned("hey alice, check this", "alice"))
         assertFalse(IrcHighlightMatcher.isMentioned("malice is here", "alice"))
-        assertEquals(listOf("alice", "alison"), IrcHighlightMatcher.completeNick("al", listOf("bob", "alison", "alice")))
+        assertEquals(
+            listOf("alice", "alison"),
+            IrcHighlightMatcher.completeNick("al", listOf("bob", "alison", "alice")),
+        )
 
         val acc = IrcBatchAccumulator()
         val netMsg = IrcMessageParser.parse("BOUNCER NETWORK 42 name=Libera;state=connected")!!

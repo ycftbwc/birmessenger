@@ -124,7 +124,8 @@ class JmapClient(
                 buildJsonObject {
                     put("accountId", session.primaryAccountId)
                     put("ids", JsonArray(ids.map(::JsonPrimitive)))
-                    put("properties", JsonArray(listOf("id", "subject", "from", "preview", "receivedAt").map(::JsonPrimitive)))
+                    val props = listOf("id", "subject", "from", "preview", "receivedAt").map(::JsonPrimitive)
+                    put("properties", JsonArray(props))
                 }
             val list = extractList(postJmap(session.apiUrl, authHeader, wrapCall("Email/get", args)))
             list.mapNotNull { el ->

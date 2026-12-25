@@ -439,10 +439,10 @@ class BinarySmsChunkBuffer {
         frame: ByteArray,
     ): AssembledBinaryFrame? {
         if (!DekuSmsWire.isSignalFrame(frame)) return null
-        val type = DekuSmsPacketType.entries.firstOrNull { it.wireByte == frame[4] } ?: return null
-        val msgId = frame[5].toInt() and BYTE_MASK
-        val idx = frame[6].toInt() and BYTE_MASK
-        val total = frame[7].toInt() and BYTE_MASK
+        val type = DekuSmsPacketType.entries.firstOrNull { it.wireByte == frame[IDX_TYPE] } ?: return null
+        val msgId = frame[IDX_MSG_ID].toInt() and BYTE_MASK
+        val idx = frame[IDX_PART].toInt() and BYTE_MASK
+        val total = frame[IDX_TOTAL].toInt() and BYTE_MASK
         val chunk = frame.copyOfRange(HEADER_LEN, frame.size)
         val key = "$sender:$msgId"
         val map = parts.getOrPut(key) { mutableMapOf() }
@@ -456,6 +456,10 @@ class BinarySmsChunkBuffer {
     }
 
     companion object {
+        private const val IDX_TYPE = 4
+        private const val IDX_MSG_ID = 5
+        private const val IDX_PART = 6
+        private const val IDX_TOTAL = 7
         private const val HEADER_LEN = 8
         private const val BYTE_MASK = 0xFF
     }

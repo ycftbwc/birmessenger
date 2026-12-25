@@ -531,7 +531,8 @@ class SmsSession(
 
     private fun ensureRatchetEngine(): SignalSmsRatchetEngine {
         ratchetEngine?.let { return it }
-        val stateFile = File(context.noBackupFilesDir, "sms_signal/${account.identityId.value}/${account.id.value}.json")
+        val stateFile =
+            File(context.noBackupFilesDir, "sms_signal/${account.identityId.value}/${account.id.value}.json")
         val store = FileSignalProtocolStore.loadOrCreate(stateFile)
         val created = SignalSmsRatchetEngine(account.address, store)
         ratchetEngine = created

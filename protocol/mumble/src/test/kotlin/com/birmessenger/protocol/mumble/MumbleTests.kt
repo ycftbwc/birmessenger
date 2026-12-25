@@ -37,7 +37,14 @@ class MumbleTests {
             assertEquals(encoded.size, next)
         }
         val opus = byteArrayOf(1, 2, 3, 4, 5, 6)
-        val pkt = MumbleWireCodec.encodeLegacyAudioPacket(sequence = 99L, opusFrame = opus, posX = 1f, posY = 0f, posZ = 0f)
+        val pkt =
+            MumbleWireCodec.encodeLegacyAudioPacket(
+                sequence = 99L,
+                opusFrame = opus,
+                posX = 1f,
+                posY = 0f,
+                posZ = 0f,
+            )
         val decoded = MumbleWireCodec.decodeLegacyAudioPacket(pkt)
         assertNotNull(decoded)
         assertEquals(99L, decoded!!.first)

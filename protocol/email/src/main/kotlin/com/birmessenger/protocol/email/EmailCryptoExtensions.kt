@@ -39,6 +39,11 @@ import java.util.Properties
 object EmailCryptoExtensions {
     private const val ZBASE32_ALPHABET = "ybndrfg8ejkmcpqxot1uwisza345h769"
     private const val RSA_BITS = 2048
+    private const val SERIAL_BITS = 64
+    private const val ARMOR_LINE_LEN = 64
+    private const val BYTE_MASK = 0xFF
+    private const val Z32_BITS = 5
+    private const val Z32_MASK = 0x1F
     private const val DAY_MS = 24L * 60L * 60L * 1000L
     private const val YEAR_MS = 365L * DAY_MS
 
@@ -98,7 +103,7 @@ object EmailCryptoExtensions {
         val builder =
             JcaX509v3CertificateBuilder(
                 subject,
-                BigInteger(64, SecureRandom()).abs().max(BigInteger.ONE),
+                BigInteger(SERIAL_BITS, SecureRandom()).abs().max(BigInteger.ONE),
                 Date(now - DAY_MS),
                 Date(now + YEAR_MS),
                 subject,
@@ -136,15 +141,15 @@ object EmailCryptoExtensions {
         var buffer = 0
         var bitsLeft = 0
         for (b in bytes) {
-            buffer = (buffer shl 8) or (b.toInt() and 0xFF)
+            buffer = (buffer shl 8) or (b.toInt() and BYTE_MASK)
             bitsLeft += 8
-            while (bitsLeft >= 5) {
-                bitsLeft -= 5
-                out.append(ZBASE32_ALPHABET[(buffer shr bitsLeft) and 0x1F])
+            while (bitsLeft >= Z32_BITS) {
+                bitsLeft -= Z32_BITS
+                out.append(ZBASE32_ALPHABET[(buffer shr bitsLeft) and Z32_MASK])
             }
         }
         if (bitsLeft > 0) {
-            out.append(ZBASE32_ALPHABET[(buffer shl (5 - bitsLeft)) and 0x1F])
+            out.append(ZBASE32_ALPHABET[(buffer shl (Z32_BITS - bitsLeft)) and Z32_MASK])
         }
         return out.toString()
     }
@@ -178,7 +183,7 @@ object EmailCryptoExtensions {
                 if (text.contains("BEGIN PGP PUBLIC KEY BLOCK")) {
                     text
                 } else {
-                    val b64 = Base64.getEncoder().encodeToString(bytes).chunked(64).joinToString("\n")
+                    val b64 = Base64.getEncoder().encodeToString(bytes).chunked(ARMOR_LINE_LEN).joinToString("\n")
                     "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n$b64\n-----END PGP PUBLIC KEY BLOCK-----"
                 }
             }

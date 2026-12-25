@@ -236,6 +236,11 @@ class MumbleSession(
         }
 
     private suspend fun handleCustomAction(action: ProtocolAction.Custom): ActionResult =
+        handleVoiceControlAction(action)
+            ?: handleChannelCertAction(action)
+            ?: ActionResult.Error("UNSUPPORTED_ACTION", "Unknown Mumble action")
+
+    private fun handleVoiceControlAction(action: ProtocolAction.Custom): ActionResult? =
         when (action.actionId) {
             "set_voice_mode" -> {
                 val mode =
@@ -268,6 +273,18 @@ class MumbleSession(
                 }
                 ActionResult.Ok()
             }
+            "set_position" -> {
+                val x = action.params["x"]?.toFloatOrNull() ?: 0f
+                val y = action.params["y"]?.toFloatOrNull() ?: 0f
+                val z = action.params["z"]?.toFloatOrNull() ?: 0f
+                voiceEngine.position = Triple(x, y, z)
+                ActionResult.Ok()
+            }
+            else -> null
+        }
+
+    private suspend fun handleChannelCertAction(action: ProtocolAction.Custom): ActionResult? =
+        when (action.actionId) {
             "join_channel" -> {
                 val chanId = action.params["channel_id"]?.toIntOrNull() ?: 0
                 outStream?.let {
@@ -283,13 +300,6 @@ class MumbleSession(
                 val users = _serverState.value.users.toMutableMap()
                 users[sid]?.let { users[sid] = it.copy(isLocalMuted = !it.isLocalMuted) }
                 _serverState.value = _serverState.value.copy(users = users)
-                ActionResult.Ok()
-            }
-            "set_position" -> {
-                val x = action.params["x"]?.toFloatOrNull() ?: 0f
-                val y = action.params["y"]?.toFloatOrNull() ?: 0f
-                val z = action.params["z"]?.toFloatOrNull() ?: 0f
-                voiceEngine.position = Triple(x, y, z)
                 ActionResult.Ok()
             }
             "send_direct_user" -> {
@@ -313,7 +323,7 @@ class MumbleSession(
                 ActionResult.Ok()
             }
             "get_state_summary" -> ActionResult.Ok(mapOf("state_json" to json.encodeToString(_serverState.value)))
-            else -> ActionResult.Error("UNSUPPORTED_ACTION", "Unknown Mumble action")
+            else -> null
         }
 
     private suspend fun readControlLoop(input: DataInputStream) {

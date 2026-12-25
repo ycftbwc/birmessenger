@@ -227,6 +227,11 @@ class SipSession(
         }
 
     private fun handleCustomAction(action: ProtocolAction.Custom): ActionResult =
+        handleCallLifecycleAction(action)
+            ?: handleCallControlAction(action)
+            ?: ActionResult.Error("UNSUPPORTED_ACTION", "Unknown SIP action")
+
+    private fun handleCallLifecycleAction(action: ProtocolAction.Custom): ActionResult? =
         when (action.actionId) {
             "call" -> {
                 val uri = action.params["uri"] ?: action.params["peer"].orEmpty()
@@ -247,6 +252,31 @@ class SipSession(
                 _zrtpSasToken.value = null
                 ActionResult.Ok()
             }
+            "transfer" -> {
+                val target =
+                    Factory.instance().createAddress(action.params["uri"].orEmpty())
+                        ?: return ActionResult.Error("BAD_URI", "Invalid transfer URI")
+                activeCall?.transferTo(target)
+                ActionResult.Ok()
+            }
+            "verify_sas" -> {
+                verifyZrtpSas(action.params["verified"] == "true")
+                ActionResult.Ok()
+            }
+            "call_history" -> {
+                val logs =
+                    core?.callLogs?.take(MAX_HISTORY_LOGS)?.joinToString("\n") { log ->
+                        val from = log.fromAddress.asStringUriOnly()
+                        val to = log.toAddress.asStringUriOnly()
+                        "${log.dir} $from -> $to (${log.duration}s)"
+                    }.orEmpty()
+                ActionResult.Ok(mapOf("history" to logs))
+            }
+            else -> null
+        }
+
+    private fun handleCallControlAction(action: ProtocolAction.Custom): ActionResult? =
+        when (action.actionId) {
             "mute" -> {
                 activeCall?.microphoneMuted = action.params["enabled"] == "true"
                 ActionResult.Ok()
@@ -272,24 +302,7 @@ class SipSession(
                 switchCamera()
                 ActionResult.Ok()
             }
-            "transfer" -> {
-                val target = Factory.instance().createAddress(action.params["uri"].orEmpty())
-                    ?: return ActionResult.Error("BAD_URI", "Invalid transfer URI")
-                activeCall?.transferTo(target)
-                ActionResult.Ok()
-            }
-            "verify_sas" -> {
-                verifyZrtpSas(action.params["verified"] == "true")
-                ActionResult.Ok()
-            }
-            "call_history" -> {
-                val logs =
-                    core?.callLogs?.take(MAX_HISTORY_LOGS)?.joinToString("\n") { log ->
-                        "${log.dir} ${log.fromAddress.asStringUriOnly()} -> ${log.toAddress.asStringUriOnly()} (${log.duration}s)"
-                    }.orEmpty()
-                ActionResult.Ok(mapOf("history" to logs))
-            }
-            else -> ActionResult.Error("UNSUPPORTED_ACTION", "Unknown SIP action")
+            else -> null
         }
 
     private fun configureCore(

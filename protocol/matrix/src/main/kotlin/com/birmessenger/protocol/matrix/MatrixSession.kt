@@ -204,7 +204,11 @@ class MatrixSession(
             val activeClient = client ?: return@withContext notConnectedFailure()
             val room =
                 resolveRoom(activeClient, request.nativeTarget)
-                    ?: return@withContext SendResult.Failed("ROOM_NOT_FOUND", "Room not found: ${request.nativeTarget}", false)
+                    ?: return@withContext SendResult.Failed(
+                        "ROOM_NOT_FOUND",
+                        "Room not found: ${request.nativeTarget}",
+                        false,
+                    )
             val level = securityLevelFor(room)
             if (level < request.minimumSecurityLevel) {
                 return@withContext SendResult.Failed(
@@ -236,8 +240,12 @@ class MatrixSession(
     ): HistoryPage =
         withContext(dispatchers.io) {
             val activeClient = client ?: return@withContext HistoryPage(emptyList(), null)
-            val room = resolveRoom(activeClient, scope.nativeConversationId) ?: return@withContext HistoryPage(emptyList(), null)
-            val reachedStart = runCatching { getOrOpenTimeline(room).paginateBackwards(scope.limit.toUShort()) }.getOrDefault(true)
+            val room =
+                resolveRoom(activeClient, scope.nativeConversationId)
+                    ?: return@withContext HistoryPage(emptyList(), null)
+            val reachedStart =
+                runCatching { getOrOpenTimeline(room).paginateBackwards(scope.limit.toUShort()) }
+                    .getOrDefault(true)
             HistoryPage(messages = emptyList(), nextCursor = if (reachedStart) null else "more")
         }
 
@@ -247,27 +255,38 @@ class MatrixSession(
             runCatching {
                 when (action) {
                     is ProtocolAction.MarkRead -> {
-                        val room = activeClient.getRoom(action.nativeConversationId) ?: return@runCatching roomNotFound(action.nativeConversationId)
+                        val room =
+                            activeClient.getRoom(action.nativeConversationId)
+                                ?: return@runCatching roomNotFound(action.nativeConversationId)
                         getOrOpenTimeline(room).sendReadReceipt(ReceiptType.READ, action.nativeMessageId)
                         ActionResult.Ok()
                     }
                     is ProtocolAction.SetTyping -> {
-                        val room = activeClient.getRoom(action.nativeConversationId) ?: return@runCatching roomNotFound(action.nativeConversationId)
+                        val room =
+                            activeClient.getRoom(action.nativeConversationId)
+                                ?: return@runCatching roomNotFound(action.nativeConversationId)
                         room.typingNotice(action.isTyping)
                         ActionResult.Ok()
                     }
                     is ProtocolAction.React -> {
-                        val room = activeClient.getRoom(action.nativeConversationId) ?: return@runCatching roomNotFound(action.nativeConversationId)
-                        getOrOpenTimeline(room).toggleReaction(EventOrTransactionId.EventId(action.nativeMessageId), action.emoji)
+                        val room =
+                            activeClient.getRoom(action.nativeConversationId)
+                                ?: return@runCatching roomNotFound(action.nativeConversationId)
+                        val eventId = EventOrTransactionId.EventId(action.nativeMessageId)
+                        getOrOpenTimeline(room).toggleReaction(eventId, action.emoji)
                         ActionResult.Ok()
                     }
                     is ProtocolAction.Retract -> {
-                        val room = activeClient.getRoom(action.nativeConversationId) ?: return@runCatching roomNotFound(action.nativeConversationId)
+                        val room =
+                            activeClient.getRoom(action.nativeConversationId)
+                                ?: return@runCatching roomNotFound(action.nativeConversationId)
                         room.redact(action.nativeMessageId, null)
                         ActionResult.Ok()
                     }
                     is ProtocolAction.Edit -> {
-                        val room = activeClient.getRoom(action.nativeConversationId) ?: return@runCatching roomNotFound(action.nativeConversationId)
+                        val room =
+                            activeClient.getRoom(action.nativeConversationId)
+                                ?: return@runCatching roomNotFound(action.nativeConversationId)
                         val edited = EditedContent.RoomMessage(messageEventContentFromMarkdown(action.newBodyText))
                         getOrOpenTimeline(room).edit(EventOrTransactionId.EventId(action.nativeMessageId), edited)
                         ActionResult.Ok()
@@ -338,6 +357,14 @@ class MatrixSession(
         activeClient: Client,
         action: ProtocolAction.Custom,
     ): ActionResult =
+        handleCryptoAndSasAction(activeClient, action)
+            ?: handleRoomAndRtcAction(activeClient, action)
+            ?: ActionResult.Error("UNSUPPORTED_ACTION", "Unsupported Matrix action: ${action.actionId}")
+
+    private suspend fun handleCryptoAndSasAction(
+        activeClient: Client,
+        action: ProtocolAction.Custom,
+    ): ActionResult? =
         when (action.actionId) {
             "encryption_status" -> {
                 val enc = activeClient.encryption()
@@ -378,6 +405,14 @@ class MatrixSession(
                 ActionResult.Ok()
             }
             "get_sas_emojis" -> ActionResult.Ok(mapOf("emojis" to _sasEmojis.value.joinToString("  ")))
+            else -> null
+        }
+
+    private suspend fun handleRoomAndRtcAction(
+        activeClient: Client,
+        action: ProtocolAction.Custom,
+    ): ActionResult? =
+        when (action.actionId) {
             "list_spaces" -> {
                 val spaces = activeClient.spaceService().topLevelJoinedSpaces()
                 val text = spaces.joinToString("\n") { "${it.displayName} (${it.roomId})" }
@@ -385,7 +420,8 @@ class MatrixSession(
             }
             "create_poll" -> {
                 val room = activeClient.getRoom(action.params["room_id"].orEmpty()) ?: return roomNotFound("room")
-                val answers = action.params["answers"].orEmpty().split('|').map { it.trim() }.filter { it.isNotEmpty() }
+                val answers =
+                    action.params["answers"].orEmpty().split('|').map { it.trim() }.filter { it.isNotEmpty() }
                 getOrOpenTimeline(room).createPoll(action.params["question"].orEmpty(), answers, 1u, PollKind.DISCLOSED)
                 ActionResult.Ok()
             }
@@ -412,7 +448,7 @@ class MatrixSession(
                 rtcController.setVideoEnabled(action.params["enabled"] == "true")
                 ActionResult.Ok()
             }
-            else -> ActionResult.Error("UNSUPPORTED_ACTION", "Unsupported Matrix action: ${action.actionId}")
+            else -> null
         }
 
     private suspend fun handleRoomAdminAction(
@@ -432,7 +468,10 @@ class MatrixSession(
                 room.updatePowerLevelsForUsers(listOf(UserPowerLevelUpdate(userId, lvl)))
             }
             "subscribe_thread" ->
-                room.setThreadSubscription(action.params["thread_root"].orEmpty(), action.params["subscribed"] == "true")
+                room.setThreadSubscription(
+                    action.params["thread_root"].orEmpty(),
+                    action.params["subscribed"] == "true",
+                )
         }
         return ActionResult.Ok()
     }
@@ -497,7 +536,9 @@ class MatrixSession(
                 ),
             ).fold(
                 onSuccess = { ActionResult.Ok(mapOf("room_id" to roomId)) },
-                onFailure = { ActionResult.Error("RTC_FAILED", SecretRedactor.redact(it.message ?: "MatrixRTC failed")) },
+                onFailure = {
+                    ActionResult.Error("RTC_FAILED", SecretRedactor.redact(it.message ?: "MatrixRTC failed"))
+                },
             )
     }
 
@@ -663,53 +704,61 @@ class MatrixSession(
         roomLevel: SecurityLevel,
         convId: ConversationId,
     ) {
-        val items =
-            when (diff) {
-                is TimelineDiff.Append -> diff.values
-                is TimelineDiff.Reset -> diff.values
-                is TimelineDiff.PushBack -> listOf(diff.value)
-                is TimelineDiff.PushFront -> listOf(diff.value)
-                is TimelineDiff.Insert -> listOf(diff.value)
-                is TimelineDiff.Set -> listOf(diff.value)
-                else -> emptyList()
+        extractDiffItems(diff).forEach { item ->
+            mapEventToMessage(item, ownUser, roomLevel, convId)?.let { msg ->
+                _events.tryEmit(ProtocolEvent.MessageReceived(msg))
             }
-        items.forEach { item ->
-            val ev = item.asEvent() ?: return@forEach
-            val msgLike = ev.content as? TimelineItemContent.MsgLike ?: return@forEach
-            val msgKind = msgLike.content.kind as? MsgLikeKind.Message ?: return@forEach
-            val body =
-                when (val t = msgKind.content.msgType) {
-                    is MessageType.Text -> t.content.body
-                    is MessageType.Notice -> t.content.body
-                    is MessageType.Emote -> "/me ${t.content.body}"
-                    else -> msgKind.content.body
-                }
-            val nativeId =
-                when (val id = ev.eventOrTransactionId) {
-                    is EventOrTransactionId.EventId -> id.eventId
-                    is EventOrTransactionId.TransactionId -> id.transactionId
-                }
-            val isOut = ev.isOwn || ev.sender == ownUser
-            _events.tryEmit(
-                ProtocolEvent.MessageReceived(
-                    Message(
-                        id = MessageId("mx_${account.id.value}_$nativeId"),
-                        conversationId = convId,
-                        accountId = account.id,
-                        protocol = ProtocolType.MATRIX,
-                        nativeMessageId = nativeId,
-                        direction = if (isOut) MessageDirection.OUTGOING else MessageDirection.INCOMING,
-                        senderAddress = ev.sender,
-                        senderDisplayName = ev.sender,
-                        bodyText = body,
-                        timestampMs = ev.timestamp.toLong(),
-                        status = if (isOut) MessageStatus.SENT else MessageStatus.DELIVERED,
-                        encryptionLevel = roomLevel,
-                        isEdited = msgKind.content.isEdited,
-                    ),
-                ),
-            )
         }
+    }
+
+    private fun extractDiffItems(diff: TimelineDiff): List<org.matrix.rustcomponents.sdk.TimelineItem> =
+        when (diff) {
+            is TimelineDiff.Append -> diff.values
+            is TimelineDiff.Reset -> diff.values
+            is TimelineDiff.PushBack -> listOf(diff.value)
+            is TimelineDiff.PushFront -> listOf(diff.value)
+            is TimelineDiff.Insert -> listOf(diff.value)
+            is TimelineDiff.Set -> listOf(diff.value)
+            else -> emptyList()
+        }
+
+    private fun mapEventToMessage(
+        item: org.matrix.rustcomponents.sdk.TimelineItem,
+        ownUser: String,
+        roomLevel: SecurityLevel,
+        convId: ConversationId,
+    ): Message? {
+        val ev = item.asEvent() ?: return null
+        val msgLike = ev.content as? TimelineItemContent.MsgLike ?: return null
+        val msgKind = msgLike.content.kind as? MsgLikeKind.Message ?: return null
+        val body =
+            when (val t = msgKind.content.msgType) {
+                is MessageType.Text -> t.content.body
+                is MessageType.Notice -> t.content.body
+                is MessageType.Emote -> "/me ${t.content.body}"
+                else -> msgKind.content.body
+            }
+        val nativeId =
+            when (val id = ev.eventOrTransactionId) {
+                is EventOrTransactionId.EventId -> id.eventId
+                is EventOrTransactionId.TransactionId -> id.transactionId
+            }
+        val isOut = ev.isOwn || ev.sender == ownUser
+        return Message(
+            id = MessageId("mx_${account.id.value}_$nativeId"),
+            conversationId = convId,
+            accountId = account.id,
+            protocol = ProtocolType.MATRIX,
+            nativeMessageId = nativeId,
+            direction = if (isOut) MessageDirection.OUTGOING else MessageDirection.INCOMING,
+            senderAddress = ev.sender,
+            senderDisplayName = ev.sender,
+            bodyText = body,
+            timestampMs = ev.timestamp.toLong(),
+            status = if (isOut) MessageStatus.SENT else MessageStatus.DELIVERED,
+            encryptionLevel = roomLevel,
+            isEdited = msgKind.content.isEdited,
+        )
     }
 
     private fun securityLevelFor(room: Room): SecurityLevel =

@@ -50,27 +50,59 @@ object IrcSlashCommandParser {
         val space = trimmed.indexOf(' ')
         val cmd = (if (space == -1) trimmed.substring(1) else trimmed.substring(1, space)).lowercase()
         val args = if (space == -1) "" else trimmed.substring(space + 1).trim()
-        return when (cmd) {
-            "me" -> IrcSlashCommand.Action(activeTarget, args)
-            "join" -> if (args.isBlank()) IrcSlashCommand.Error("Usage: /join #channel") else IrcSlashCommand.Raw("JOIN $args")
-            "part" -> {
-                val target = args.ifBlank { activeTarget }
-                IrcSlashCommand.Raw("PART $target")
-            }
-            "nick" -> if (args.isBlank()) IrcSlashCommand.Error("Usage: /nick newnick") else IrcSlashCommand.Raw("NICK $args")
-            "topic" -> IrcSlashCommand.Raw(if (args.isBlank()) "TOPIC $activeTarget" else "TOPIC $activeTarget :$args")
-            "mode" -> IrcSlashCommand.Raw(if (args.isBlank()) "MODE $activeTarget" else "MODE $activeTarget $args")
-            "kick" -> {
-                val parts = args.split(' ', limit = 2)
-                if (parts.first().isBlank()) {
-                    IrcSlashCommand.Error("Usage: /kick nick [reason]")
+        return parseChannelCmd(cmd, args, activeTarget)
+            ?: parseMessagingCmd(cmd, args, activeTarget)
+            ?: if (cmd == "bouncer") parseBouncer(args) else IrcSlashCommand.Error("Unknown slash command: /$cmd")
+    }
+
+    private fun parseChannelCmd(
+        cmd: String,
+        args: String,
+        activeTarget: String,
+    ): IrcSlashCommand? =
+        when (cmd) {
+            "join" ->
+                if (args.isBlank()) {
+                    IrcSlashCommand.Error("Usage: /join #channel")
                 } else {
-                    val reason = parts.getOrNull(1)?.let { " :$it" }.orEmpty()
-                    IrcSlashCommand.Raw("KICK $activeTarget ${parts[0]}$reason")
+                    IrcSlashCommand.Raw("JOIN $args")
                 }
-            }
-            "ban" -> if (args.isBlank()) IrcSlashCommand.Error("Usage: /ban mask") else IrcSlashCommand.Raw("MODE $activeTarget +b $args")
-            "whois" -> if (args.isBlank()) IrcSlashCommand.Error("Usage: /whois nick") else IrcSlashCommand.Raw("WHOIS $args")
+            "part" -> IrcSlashCommand.Raw("PART ${args.ifBlank { activeTarget }}")
+            "nick" ->
+                if (args.isBlank()) IrcSlashCommand.Error("Usage: /nick newnick") else IrcSlashCommand.Raw("NICK $args")
+            "topic" ->
+                IrcSlashCommand.Raw(if (args.isBlank()) "TOPIC $activeTarget" else "TOPIC $activeTarget :$args")
+            "mode" ->
+                IrcSlashCommand.Raw(if (args.isBlank()) "MODE $activeTarget" else "MODE $activeTarget $args")
+            "kick" -> parseKick(activeTarget, args)
+            "ban" ->
+                if (args.isBlank()) {
+                    IrcSlashCommand.Error("Usage: /ban mask")
+                } else {
+                    IrcSlashCommand.Raw("MODE $activeTarget +b $args")
+                }
+            "whois" ->
+                if (args.isBlank()) IrcSlashCommand.Error("Usage: /whois nick") else IrcSlashCommand.Raw("WHOIS $args")
+            else -> null
+        }
+
+    private fun parseKick(
+        activeTarget: String,
+        args: String,
+    ): IrcSlashCommand {
+        val parts = args.split(' ', limit = 2)
+        if (parts.first().isBlank()) return IrcSlashCommand.Error("Usage: /kick nick [reason]")
+        val reason = parts.getOrNull(1)?.let { " :$it" }.orEmpty()
+        return IrcSlashCommand.Raw("KICK $activeTarget ${parts[0]}$reason")
+    }
+
+    private fun parseMessagingCmd(
+        cmd: String,
+        args: String,
+        activeTarget: String,
+    ): IrcSlashCommand? =
+        when (cmd) {
+            "me" -> IrcSlashCommand.Action(activeTarget, args)
             "away" -> IrcSlashCommand.Raw(if (args.isBlank()) "AWAY" else "AWAY :$args")
             "msg", "query" -> {
                 val parts = args.split(' ', limit = 2)
@@ -88,17 +120,17 @@ object IrcSlashCommandParser {
                     IrcSlashCommand.Raw("NOTICE ${parts[0]} :${parts[1]}")
                 }
             }
-            "bouncer" -> parseBouncer(args)
-            else -> IrcSlashCommand.Error("Unknown slash command: /$cmd")
+            else -> null
         }
-    }
 
     private fun parseBouncer(args: String): IrcSlashCommand {
         val parts = args.split(' ')
         return when (parts.firstOrNull()?.lowercase()) {
             "list", "listnetworks", null, "" -> IrcSlashCommand.Raw("BOUNCER LISTNETWORKS")
             "add" -> {
-                val addr = parts.getOrNull(1) ?: return IrcSlashCommand.Error("Usage: /bouncer add ircs://host:port [name]")
+                val addr =
+                    parts.getOrNull(1)
+                        ?: return IrcSlashCommand.Error("Usage: /bouncer add ircs://host:port [name]")
                 val name = parts.getOrNull(2)?.let { " name=$it" }.orEmpty()
                 IrcSlashCommand.Raw("BOUNCER ADDNETWORK addr=$addr$name")
             }

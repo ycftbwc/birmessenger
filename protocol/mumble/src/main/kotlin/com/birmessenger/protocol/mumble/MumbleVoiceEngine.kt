@@ -231,16 +231,21 @@ class MumbleVoiceEngine(
                 val sock = udpSocket ?: return@launch
                 val buf = ByteArray(UDP_BUF_SIZE)
                 while (isActive) {
-                    val dp = DatagramPacket(buf, buf.size)
-                    val ok = runCatching { sock.receive(dp) }.isSuccess
-                    if (!ok) continue
-                    val raw = buf.copyOf(dp.length)
-                    val activeCrypto = crypto ?: continue
-                    val opened = activeCrypto.decrypt(raw, serverNonce) ?: continue
-                    incrementNonce(serverNonce)
-                    handleIncomingTunnelPacket(opened)
+                    receiveOneUdpPacket(sock, buf)
                 }
             }
+    }
+
+    private fun receiveOneUdpPacket(
+        sock: DatagramSocket,
+        buf: ByteArray,
+    ) {
+        val dp = DatagramPacket(buf, buf.size)
+        if (runCatching { sock.receive(dp) }.isFailure) return
+        val activeCrypto = crypto ?: return
+        val opened = activeCrypto.decrypt(buf.copyOf(dp.length), serverNonce) ?: return
+        incrementNonce(serverNonce)
+        handleIncomingTunnelPacket(opened)
     }
 
     private fun startPlayback() {

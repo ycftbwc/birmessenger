@@ -1,8 +1,9 @@
 package com.birmessenger.app
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -47,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,17 +58,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.core.content.IntentCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.birmessenger.core.designsystem.BirMessengerTheme
 import com.birmessenger.core.designsystem.BirSpacing
-import com.birmessenger.core.designsystem.EmptyStateCard
 import com.birmessenger.core.designsystem.EncryptionBadge
 import com.birmessenger.core.designsystem.IdentityAvatar
 import com.birmessenger.core.designsystem.OfflineStatusBanner
 import com.birmessenger.core.designsystem.ProtocolBadge
 import com.birmessenger.core.designsystem.SkeletonConversationList
+import com.birmessenger.core.model.Conversation
 import com.birmessenger.core.model.ConversationId
 import com.birmessenger.core.model.Identity
 import com.birmessenger.core.model.PersonId
@@ -102,13 +108,23 @@ private sealed interface DetailRoute {
     data object AddAccount : DetailRoute
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val incomingSharedText =
+            if (intent?.action == Intent.ACTION_SEND) {
+                intent.getStringExtra(Intent.EXTRA_TEXT)
+                    ?: IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.toString()
+            } else {
+                null
+            }
         setContent {
             BirMessengerTheme {
-                BirMessengerShell()
+                BirMessengerShell(
+                    activity = this,
+                    initialSharedText = incomingSharedText,
+                )
             }
         }
     }
@@ -116,10 +132,16 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
+private fun BirMessengerShell(
+    activity: FragmentActivity,
+    initialSharedText: String? = null,
+    viewModel: AppShellViewModel = koinViewModel(),
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var unlocked by remember { mutableStateOf(!viewModel.isLockRequired()) }
+    var sharedText by remember { mutableStateOf(initialSharedText) }
     var showIdentitySheet by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var renamingIdentity by remember { mutableStateOf<Identity?>(null) }
@@ -138,155 +160,312 @@ private fun BirMessengerShell(viewModel: AppShellViewModel = koinViewModel()) {
                         .getOrNull()
             }
         }
+
+    LaunchedEffect(state.flagSecureEnabled) {
+        if (state.flagSecureEnabled) {
+            activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    if (!unlocked && (state.biometricLockEnabled || state.hasPin)) {
+        AppLockGate(
+            activity = activity,
+            hasPin = state.hasPin,
+            biometricEnabled = state.biometricLockEnabled,
+            onVerifyPin = viewModel::verifyPin,
+            onUnlocked = { unlocked = true },
+        )
+        return
+    }
+
     val activeIdentity = state.activeIdentity
     val currentRoute = activeRoute
-
     if (currentRoute != null && activeIdentity != null) {
-        DetailRouteHost(
-            activeIdentity = activeIdentity,
-            route = currentRoute,
-            onNavigate = { activeRoute = it },
-        )
+        DetailRouteHost(activeIdentity, currentRoute) { activeRoute = it }
         return
     }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    val title = activeIdentity?.displayName ?: stringResource(R.string.app_name)
-                    Column {
-                        Text(text = stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
-                actions = {
-                    activeIdentity?.let { identity ->
-                        IconButton(onClick = { showIdentitySheet = true }) {
-                            // TalkBack label for active identity switcher
-                            IdentityAvatar(
-                                displayName = identity.displayName,
-                                colorSeed = identity.colorSeed,
-                            )
+            ShellTopBar(activeIdentity) { showIdentitySheet = true }
+        },
+        bottomBar = {
+            ShellNavigationBar(state.selectedTab, viewModel::selectTab)
+        },
+    ) { innerPadding ->
+        ShellBody(
+            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            params =
+                ShellBodyParams(
+                    state = state,
+                    activeIdentity = activeIdentity,
+                    viewModel = viewModel,
+                    onNavigate = { activeRoute = it },
+                    onShowIdentities = { showIdentitySheet = true },
+                    onStartService = { ConnectionForegroundService.start(context) },
+                    onStopService = { ConnectionForegroundService.stop(context) },
+                    onExportBackup = { exportLauncher.launch("birmessenger-backup.birmbak") },
+                    onImportBackup = { importLauncher.launch(arrayOf("*/*")) },
+                ),
+        )
+    }
+
+    ShellOverlays(
+        params =
+            ShellOverlayParams(
+                state = state,
+                activeIdentity = activeIdentity,
+                showIdentitySheet = showIdentitySheet,
+                showCreateDialog = showCreateDialog,
+                renamingIdentity = renamingIdentity,
+                sharedText = sharedText,
+                pendingExportUri = pendingBackupExportUri,
+                pendingImportBytes = pendingBackupImportBytes,
+                onDismissIdentitySheet = { showIdentitySheet = false },
+                onShowCreateDialog = { showCreateDialog = true },
+                onDismissCreateDialog = { showCreateDialog = false },
+                onSetRenaming = { renamingIdentity = it },
+                onDismissShare = { sharedText = null },
+                onDismissExport = { pendingBackupExportUri = null },
+                onDismissImport = { pendingBackupImportBytes = null },
+                onConfirmExport = { uri, pass ->
+                    pendingBackupExportUri = null
+                    scope.launch {
+                        viewModel.exportBackupBytes(pass).onSuccess { bytes ->
+                            runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }
                         }
                     }
                 },
-            )
-        },
-        bottomBar = {
-            ShellNavigationBar(
-                selectedTab = state.selectedTab,
-                onSelectTab = viewModel::selectTab,
-            )
-        },
-    ) { innerPadding ->
-        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            if (!state.connectivity.networkAvailable) {
-                OfflineStatusBanner(text = stringResource(R.string.offline_banner))
+                onConfirmImport = { bytes, pass ->
+                    pendingBackupImportBytes = null
+                    viewModel.importBackupBytes(bytes, pass)
+                },
+                viewModel = viewModel,
+            ),
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ShellTopBar(
+    activeIdentity: Identity?,
+    onSwitchIdentity: () -> Unit,
+) {
+    TopAppBar(
+        title = {
+            val title = activeIdentity?.displayName ?: stringResource(R.string.app_name)
+            Column {
+                Text(text = stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            if (state.loading || activeIdentity == null) {
-                SkeletonConversationList(modifier = Modifier.padding(top = BirSpacing.Large))
-            } else {
-                when (state.selectedTab) {
-                    ShellTab.INBOX ->
-                        InboxScreen(
-                            identityId = activeIdentity.id,
-                            onOpenPerson = { activeRoute = DetailRoute.PersonChat(it) },
-                            onOpenConversation = { activeRoute = DetailRoute.DirectConversation(it) },
-                            onLoadDemoSandbox = viewModel::loadDemoSandbox,
-                            onAddAccount = { activeRoute = DetailRoute.AddAccount },
-                        )
-                    ShellTab.PEOPLE ->
-                        PeopleScreen(
-                            identityId = activeIdentity.id,
-                            onOpenPersonDetail = { activeRoute = DetailRoute.PersonDetail(it) },
-                        )
-                    ShellTab.CALLS -> CallsPlaceholder()
-                    ShellTab.SETTINGS ->
-                        SettingsTab(
-                            state = state,
-                            actions =
-                                SettingsActions(
-                                    onManageIdentities = { showIdentitySheet = true },
-                                    onOpenAccounts = { activeRoute = DetailRoute.Accounts },
-                                    onStartService = { ConnectionForegroundService.start(context) },
-                                    onStopService = { ConnectionForegroundService.stop(context) },
-                                    onSelectDistributor = viewModel::selectUnifiedPushDistributor,
-                                    onLoadDemoSandbox = viewModel::loadDemoSandbox,
-                                    onToggleMatrixOffline = viewModel::toggleDemoMatrixOffline,
-                                    onExportBackup = { exportLauncher.launch("birmessenger-backup.birmbak") },
-                                    onImportBackup = { importLauncher.launch(arrayOf("*/*")) },
-                                ),
-                        )
+        },
+        actions = {
+            activeIdentity?.let { identity ->
+                val label = stringResource(R.string.switch_identity)
+                IconButton(
+                    onClick = onSwitchIdentity,
+                    modifier = Modifier.semantics { contentDescription = label },
+                ) {
+                    IdentityAvatar(displayName = identity.displayName, colorSeed = identity.colorSeed)
                 }
             }
+        },
+    )
+}
+
+private data class ShellBodyParams(
+    val state: AppShellUiState,
+    val activeIdentity: Identity?,
+    val viewModel: AppShellViewModel,
+    val onNavigate: (DetailRoute) -> Unit,
+    val onShowIdentities: () -> Unit,
+    val onStartService: () -> Unit,
+    val onStopService: () -> Unit,
+    val onExportBackup: () -> Unit,
+    val onImportBackup: () -> Unit,
+)
+
+private data class ShellOverlayParams(
+    val state: AppShellUiState,
+    val activeIdentity: Identity?,
+    val showIdentitySheet: Boolean,
+    val showCreateDialog: Boolean,
+    val renamingIdentity: Identity?,
+    val sharedText: String?,
+    val pendingExportUri: Uri?,
+    val pendingImportBytes: ByteArray?,
+    val onDismissIdentitySheet: () -> Unit,
+    val onShowCreateDialog: () -> Unit,
+    val onDismissCreateDialog: () -> Unit,
+    val onSetRenaming: (Identity?) -> Unit,
+    val onDismissShare: () -> Unit,
+    val onDismissExport: () -> Unit,
+    val onDismissImport: () -> Unit,
+    val onConfirmExport: (Uri, String) -> Unit,
+    val onConfirmImport: (ByteArray, String) -> Unit,
+    val viewModel: AppShellViewModel,
+)
+
+@Composable
+private fun ShellBody(
+    modifier: Modifier,
+    params: ShellBodyParams,
+) {
+    val state = params.state
+    val activeIdentity = params.activeIdentity
+    val viewModel = params.viewModel
+    Column(modifier = modifier) {
+        if (!state.connectivity.networkAvailable) {
+            OfflineStatusBanner(text = stringResource(R.string.offline_banner))
+        }
+        if (state.loading || activeIdentity == null) {
+            SkeletonConversationList(modifier = Modifier.padding(top = BirSpacing.Large))
+            return
+        }
+        when (state.selectedTab) {
+            ShellTab.INBOX ->
+                InboxScreen(
+                    identityId = activeIdentity.id,
+                    onOpenPerson = { params.onNavigate(DetailRoute.PersonChat(it)) },
+                    onOpenConversation = { params.onNavigate(DetailRoute.DirectConversation(it)) },
+                    onLoadDemoSandbox = viewModel::loadDemoSandbox,
+                    onAddAccount = { params.onNavigate(DetailRoute.AddAccount) },
+                )
+            ShellTab.PEOPLE ->
+                PeopleScreen(
+                    identityId = activeIdentity.id,
+                    onOpenPersonDetail = { params.onNavigate(DetailRoute.PersonDetail(it)) },
+                )
+            ShellTab.CALLS ->
+                CallsScreen(
+                    activeCall = state.activeCall,
+                    callHistory = state.callHistory,
+                    callableAccounts = state.callableAccounts,
+                    onPlaceCall = viewModel::placeCall,
+                    onAnswer = viewModel::answerCall,
+                    onHangup = viewModel::hangupCall,
+                    onCallControl = viewModel::callControl,
+                )
+            ShellTab.SETTINGS ->
+                SettingsTab(
+                    state = state,
+                    actions =
+                        SettingsActions(
+                            onManageIdentities = params.onShowIdentities,
+                            onOpenAccounts = { params.onNavigate(DetailRoute.Accounts) },
+                            onStartService = params.onStartService,
+                            onStopService = params.onStopService,
+                            onSelectDistributor = viewModel::selectUnifiedPushDistributor,
+                            onLoadDemoSandbox = viewModel::loadDemoSandbox,
+                            onToggleMatrixOffline = viewModel::toggleDemoMatrixOffline,
+                            onExportBackup = params.onExportBackup,
+                            onImportBackup = params.onImportBackup,
+                            onSetBiometric = viewModel::setBiometricLock,
+                            onSetFlagSecure = viewModel::setFlagSecure,
+                            onSetPin = viewModel::setPin,
+                            onClearPin = viewModel::clearPin,
+                        ),
+                )
         }
     }
+}
 
-    if (showIdentitySheet) {
-        ModalBottomSheet(onDismissRequest = { showIdentitySheet = false }) {
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ShellOverlays(params: ShellOverlayParams) {
+    if (params.showIdentitySheet) {
+        ModalBottomSheet(onDismissRequest = params.onDismissIdentitySheet) {
             IdentitySheetContent(
-                identities = state.identities,
-                activeIdentity = activeIdentity,
+                identities = params.state.identities,
+                activeIdentity = params.activeIdentity,
                 onSelect = {
-                    viewModel.selectIdentity(it.id)
-                    showIdentitySheet = false
+                    params.viewModel.selectIdentity(it.id)
+                    params.onDismissIdentitySheet()
                 },
-                onRename = { renamingIdentity = it },
-                onDelete = { viewModel.deleteIdentity(it.id) },
-                onAddClick = { showCreateDialog = true },
+                onRename = params.onSetRenaming,
+                onDelete = { params.viewModel.deleteIdentity(it.id) },
+                onAddClick = params.onShowCreateDialog,
             )
         }
     }
-
-    if (showCreateDialog) {
+    if (params.showCreateDialog) {
         IdentityNameDialog(
             title = stringResource(R.string.add_identity),
             initialValue = "",
             confirmLabel = stringResource(R.string.create),
-            onDismiss = { showCreateDialog = false },
+            onDismiss = params.onDismissCreateDialog,
             onConfirm = {
-                viewModel.createIdentity(it)
-                showCreateDialog = false
+                params.viewModel.createIdentity(it)
+                params.onDismissCreateDialog()
             },
         )
     }
-
+    params.sharedText?.let { payload ->
+        ShareTargetDialog(
+            conversations = params.state.conversations,
+            payloadPreview = payload,
+            onDismiss = params.onDismissShare,
+            onSelect = { conv ->
+                params.viewModel.sendSharedText(conv, payload)
+                params.onDismissShare()
+            },
+        )
+    }
     BackupDialogs(
-        pendingExportUri = pendingBackupExportUri,
-        pendingImportBytes = pendingBackupImportBytes,
-        onDismissExport = { pendingBackupExportUri = null },
-        onDismissImport = { pendingBackupImportBytes = null },
-        onConfirmExport = { uri, pass ->
-            pendingBackupExportUri = null
-            scope.launch {
-                viewModel.exportBackupBytes(pass).onSuccess { bytes ->
-                    runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }
-                }
-            }
-        },
-        onConfirmImport = { bytes, pass ->
-            pendingBackupImportBytes = null
-            viewModel.importBackupBytes(bytes, pass)
-        },
+        pendingExportUri = params.pendingExportUri,
+        pendingImportBytes = params.pendingImportBytes,
+        onDismissExport = params.onDismissExport,
+        onDismissImport = params.onDismissImport,
+        onConfirmExport = params.onConfirmExport,
+        onConfirmImport = params.onConfirmImport,
     )
-
-    renamingIdentity?.let { target ->
+    params.renamingIdentity?.let { target ->
         IdentityNameDialog(
             title = stringResource(R.string.rename),
             initialValue = target.displayName,
             confirmLabel = stringResource(R.string.rename),
-            onDismiss = { renamingIdentity = null },
+            onDismiss = { params.onSetRenaming(null) },
             onConfirm = {
-                viewModel.renameIdentity(target.id, it)
-                renamingIdentity = null
+                params.viewModel.renameIdentity(target.id, it)
+                params.onSetRenaming(null)
             },
         )
     }
+}
+
+@Composable
+private fun ShareTargetDialog(
+    conversations: List<Conversation>,
+    payloadPreview: String,
+    onDismiss: () -> Unit,
+    onSelect: (Conversation) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.share_target_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
+                Text(payloadPreview.take(SHARE_PREVIEW_LEN), style = MaterialTheme.typography.bodySmall)
+                if (conversations.isEmpty()) {
+                    Text("No conversations yet.")
+                } else {
+                    conversations.take(MAX_SHARE_TARGETS).forEach { conv ->
+                        TextButton(onClick = { onSelect(conv) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("${conv.protocol.badgeCode} · ${conv.title}")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 @Composable
@@ -379,23 +558,12 @@ private fun BackupDialogs(
             onConfirm = { pass -> onConfirmExport(uri, pass) },
         )
     }
-
     pendingImportBytes?.let { bytes ->
         BackupPassphraseDialog(
             title = "Restore Encrypted Backup (.birmbak)",
             confirmLabel = "Restore",
             onDismiss = onDismissImport,
             onConfirm = { pass -> onConfirmImport(bytes, pass) },
-        )
-    }
-}
-
-@Composable
-private fun CallsPlaceholder() {
-    Column(modifier = Modifier.padding(BirSpacing.Large)) {
-        EmptyStateCard(
-            title = stringResource(R.string.calls_empty_title),
-            body = stringResource(R.string.calls_empty_body),
         )
     }
 }
@@ -410,6 +578,10 @@ private data class SettingsActions(
     val onToggleMatrixOffline: () -> Unit,
     val onExportBackup: () -> Unit,
     val onImportBackup: () -> Unit,
+    val onSetBiometric: (Boolean) -> Unit,
+    val onSetFlagSecure: (Boolean) -> Unit,
+    val onSetPin: (String) -> Unit,
+    val onClearPin: () -> Unit,
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -418,13 +590,6 @@ private fun SettingsTab(
     state: AppShellUiState,
     actions: SettingsActions,
 ) {
-    val onManageIdentities = actions.onManageIdentities
-    val onOpenAccounts = actions.onOpenAccounts
-    val onStartService = actions.onStartService
-    val onStopService = actions.onStopService
-    val onSelectDistributor = actions.onSelectDistributor
-    val onLoadDemoSandbox = actions.onLoadDemoSandbox
-    val onToggleMatrixOffline = actions.onToggleMatrixOffline
     Column(
         modifier =
             Modifier
@@ -441,39 +606,34 @@ private fun SettingsTab(
                 Text(stringResource(R.string.identities_title), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.identities_subtitle), style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
-                    OutlinedButton(onClick = onManageIdentities) {
+                    OutlinedButton(onClick = actions.onManageIdentities) {
                         Text(stringResource(R.string.switch_identity))
                     }
-                    OutlinedButton(onClick = onOpenAccounts) {
-                        Text("Accounts & Onboarding")
-                    }
+                    OutlinedButton(onClick = actions.onOpenAccounts) { Text("Accounts & Onboarding") }
                 }
             }
         }
-
+        AppLockSettingsCard(state, actions)
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(BirSpacing.Large),
                 verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
             ) {
-                Text("M2 Sandbox & Fallback Tester", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Seed Alice/Bob/#birmessenger locally to test unified timelines, priority reorder, and " +
-                        "E2EE downgrade prompts without external servers.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Button(onClick = onLoadDemoSandbox) { Text("Load demo sandbox") }
+                Text("Sandbox & Fallback Tester", style = MaterialTheme.typography.titleMedium)
+                Button(onClick = actions.onLoadDemoSandbox) { Text("Load demo sandbox") }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("Simulate Matrix offline", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = state.matrixSimulatedOffline, onCheckedChange = { onToggleMatrixOffline() })
+                    Switch(
+                        checked = state.matrixSimulatedOffline,
+                        onCheckedChange = { actions.onToggleMatrixOffline() },
+                    )
                 }
             }
         }
-
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(BirSpacing.Large),
@@ -481,21 +641,19 @@ private fun SettingsTab(
             ) {
                 Text(stringResource(R.string.connectivity_title), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text =
-                        if (state.connectivity.serviceRunning) {
-                            stringResource(R.string.connectivity_running)
-                        } else {
-                            stringResource(R.string.connectivity_stopped)
-                        },
+                    if (state.connectivity.serviceRunning) {
+                        stringResource(R.string.connectivity_running)
+                    } else {
+                        stringResource(R.string.connectivity_stopped)
+                    },
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
-                    Button(onClick = onStartService) { Text(stringResource(R.string.start_service)) }
-                    OutlinedButton(onClick = onStopService) { Text(stringResource(R.string.pause_service)) }
+                    Button(onClick = actions.onStartService) { Text(stringResource(R.string.start_service)) }
+                    OutlinedButton(onClick = actions.onStopService) { Text(stringResource(R.string.pause_service)) }
                 }
             }
         }
-
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(BirSpacing.Large),
@@ -507,22 +665,15 @@ private fun SettingsTab(
                 } else {
                     state.unifiedPushDistributors.forEach { dist ->
                         val active = dist == state.activeUnifiedPushDistributor
-                        OutlinedButton(onClick = { onSelectDistributor(if (active) null else dist) }) {
+                        OutlinedButton(onClick = { actions.onSelectDistributor(if (active) null else dist) }) {
                             Text(if (active) "Disable $dist" else "Use $dist")
                         }
                     }
                 }
             }
         }
-
-        BackupSettingsCard(
-            status = state.backupStatus,
-            onExport = actions.onExportBackup,
-            onImport = actions.onImportBackup,
-        )
-
+        BackupSettingsCard(state.backupStatus, actions.onExportBackup, actions.onImportBackup)
         SmsRoleSettingsCard()
-
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(BirSpacing.Large),
@@ -553,6 +704,63 @@ private fun SettingsTab(
 }
 
 @Composable
+private fun AppLockSettingsCard(
+    state: AppShellUiState,
+    actions: SettingsActions,
+) {
+    var pinDraft by remember { mutableStateOf("") }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(BirSpacing.Large),
+            verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+        ) {
+            Text(stringResource(R.string.app_lock_title), style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(R.string.app_lock_biometric), style = MaterialTheme.typography.bodyMedium)
+                Switch(checked = state.biometricLockEnabled, onCheckedChange = actions.onSetBiometric)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(R.string.app_lock_flag_secure), style = MaterialTheme.typography.bodyMedium)
+                Switch(checked = state.flagSecureEnabled, onCheckedChange = actions.onSetFlagSecure)
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = pinDraft,
+                    onValueChange = { pinDraft = it },
+                    label = { Text(if (state.hasPin) "Change PIN" else "Set PIN (4+ digits)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    onClick = {
+                        actions.onSetPin(pinDraft)
+                        pinDraft = ""
+                    },
+                    enabled = pinDraft.length >= 4,
+                ) {
+                    Text("Save")
+                }
+                if (state.hasPin) {
+                    TextButton(onClick = actions.onClearPin) { Text("Clear") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun BackupSettingsCard(
     status: String?,
     onExport: () -> Unit,
@@ -563,18 +771,17 @@ private fun BackupSettingsCard(
             modifier = Modifier.padding(BirSpacing.Large),
             verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
         ) {
-            Text("Encrypted Local Backup (.birmbak)", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.backup_title), style = MaterialTheme.typography.titleMedium)
             Text(
-                "Argon2id + AES-256-GCM archive via Android Storage Access Framework. " +
-                    "No cloud servers involved.",
+                "Argon2id + AES-256-GCM archive via Android Storage Access Framework. No cloud servers involved.",
                 style = MaterialTheme.typography.bodySmall,
             )
             status?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
-                Button(onClick = onExport) { Text("Export") }
-                OutlinedButton(onClick = onImport) { Text("Restore") }
+                Button(onClick = onExport) { Text(stringResource(R.string.backup_export)) }
+                OutlinedButton(onClick = onImport) { Text(stringResource(R.string.backup_restore)) }
             }
         }
     }
@@ -589,7 +796,7 @@ private fun SmsRoleSettingsCard() {
             modifier = Modifier.padding(BirSpacing.Large),
             verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
         ) {
-            Text("Default SMS App (ROLE_SMS)", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.sms_role_title), style = MaterialTheme.typography.titleMedium)
             Text(
                 if (isDefault) {
                     "BirMessenger is your default SMS app (SMSecure v3 + DekuSMS active)."
@@ -634,13 +841,9 @@ private fun BackupPassphraseDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(passphrase) }, enabled = passphrase.length >= 8) {
-                Text(confirmLabel)
-            }
+            TextButton(onClick = { onConfirm(passphrase) }, enabled = passphrase.length >= 8) { Text(confirmLabel) }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -715,8 +918,9 @@ private fun IdentityNameDialog(
         confirmButton = {
             TextButton(onClick = { onConfirm(text.trim()) }, enabled = text.isNotBlank()) { Text(confirmLabel) }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
+
+private const val SHARE_PREVIEW_LEN = 120
+private const val MAX_SHARE_TARGETS = 10
