@@ -15,7 +15,9 @@ val ciKeyPassword: String? = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBla
 
 android {
     namespace = "com.birmessenger.app"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "com.birmessenger.app"
@@ -84,14 +86,15 @@ android {
 
     packaging {
         resources {
-            excludes += listOf(
-                "META-INF/DEPENDENCIES",
-                "META-INF/LICENSE*",
-                "META-INF/NOTICE*",
-                "META-INF/*.kotlin_module",
-                "META-INF/*.version",
-                "DebugProbesKt.bin",
-            )
+            excludes +=
+                listOf(
+                    "META-INF/DEPENDENCIES",
+                    "META-INF/LICENSE*",
+                    "META-INF/NOTICE*",
+                    "META-INF/*.kotlin_module",
+                    "META-INF/*.version",
+                    "DebugProbesKt.bin",
+                )
         }
     }
 

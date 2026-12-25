@@ -8,7 +8,7 @@ Unifies open chat and voice protocols inside one native Kotlin / Jetpack Compose
 - **Self-contained:** Every protocol engine, crypto library, call stack, and background connection manager ships inside the APK. Zero companion apps, zero Google Play Services, zero FCM, zero telemetry.
 - **No BirMessenger backend:** Direct connections only to the user's own servers/networks.
 - **Encrypted at rest:** Room + SQLCipher (`4.22.0`) with hardware-backed Android Keystore key wrapping; optional Argon2id + AES-256-GCM `.birmbak` local backup export.
-- **Android 8.0+ (`minSdk = 26`, `compileSdk/targetSdk = 36`).**
+- **Android 8.0+ (`minSdk = 26`, `compileSdk = 37.2`, `targetSdk = 36`).**
 
 ## Planned Protocols
 | Protocol | Engine | Notes |

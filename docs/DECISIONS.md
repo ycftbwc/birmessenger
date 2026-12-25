@@ -3,7 +3,7 @@
 > Snapshot: **2026-12-25**. All Step 2.6 decisions are **LOCKED** by user approval.
 
 ## ADR-001: Late-2026 Android Toolchain & Koin DI
-- **Status:** Accepted (verified 2026-12-25; `minSdk = 26`, `compileSdk = 36`, `targetSdk = 36`).
+- **Status:** Accepted (verified 2026-12-25; `minSdk = 26`, `compileSdk = 37.2`, `targetSdk = 36`).
 - **Decision:** AGP `9.5.3` (built-in Kotlin; no `org.jetbrains.kotlin.android` on Android modules), Gradle `9.6.0`, Kotlin `2.4.21`, KSP `2.3.16` (Room only), Compose BOM `2026.12.00` (M3 `1.5.0`), Room `2.8.5`, SQLCipher `4.22.0`, Koin BOM `4.2.2`, WorkManager `2.12.0`, `core-telecom 1.1.0`, `ktlint-gradle 15.0.1`, `detekt 1.23.8`.
 - **Why:** Koin removes annotation processing from every module except `:core:database` and makes `:protocol:*` plugin discovery (`getAll<ProtocolPlugin>()`) trivial and fast on GitHub Actions. `DatabaseDriverFactory` abstracts SQLCipher so Robolectric/JVM unit tests never crash with `UnsatisfiedLinkError`.
 
@@ -50,7 +50,7 @@
 
 ## Locked User Decisions (2026-12-25)
 1. **License:** `GPL-3.0-or-later` (unlocks Linphone SDK `5.5.52`, `smack-omemo-signal`, SMSecure v3 & DekuSMS compatibility, with Apache-2.0 `livekit-android` for MatrixRTC to avoid AGPL).
-2. **SDK Levels:** `minSdk = 26` (Android 8.0), `compileSdk = 36`, `targetSdk = 36`.
+2. **SDK Levels:** `minSdk = 26` (Android 8.0), `compileSdk = 37.2`, `targetSdk = 36`.
 3. **Repo, App ID & Branding:** Public repository `https://github.com/ycftbwc/birmessenger`, applicationId `com.birmessenger.app`, display name `BirMessenger`.
 4. **ABI Splits & CI Speed:** Dev CI builds `arm64-v8a` only (`-PabiMode=arm64`). Releases (`-PabiMode=release`) build per-ABI splits (`arm64-v8a`, `armeabi-v7a`, `x86_64`) **plus** a universal APK.
 5. **Delta Chat Native Binary:** Fast CI downloads & SHA-256 verifies official reproducible MPL-2.0 `chatmail/core v2.73.0` Android binaries (`arm64-v8a`: `eaec507ee420d80f9fb71519964d1091b1ee336aa3a5a4274a4895f23f347b31`, `armeabi-v7a`: `2a8925679904599bbc7bc6f46c202bad0a1b6cc3fcf6c7e165cfba9fdea8b7f1`), cached in Actions; source-build script documented for F-Droid.

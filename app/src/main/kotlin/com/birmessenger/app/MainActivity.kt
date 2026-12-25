@@ -26,9 +26,10 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 Scaffold { innerPadding ->
                     BirMessengerHome(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding),
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding),
                     )
                 }
             }

@@ -26,7 +26,7 @@ All versions below were verified directly against Maven Central, Google Maven, B
 | JDK | Toolchain | `17` (or `21`) | Required by AGP 9.5 |
 | Kotlin | `org.jetbrains.kotlin:kotlin-gradle-plugin` | `2.4.21` | Lifted above AGP embedded KGP `2.2.10` via root classpath; matches `element-x-android` `v26.12.0` & KSP window `2.3.20–2.4.x` |
 | KSP | `com.google.devtools.ksp` | `2.3.16` | Isolated strictly to `:core:database` (Room) |
-| SDK Levels | `compileSdk` / `targetSdk` / `minSdk` | `36` / `36` / `26` | Locked `2026-12-25` (`minSdk = 26` required by Smack `4.5.0` & `core-telecom 1.1.0`) |
+| SDK Levels | `compileSdk` / `targetSdk` / `minSdk` | `37.2` / `36` / `26` | Locked `2026-12-25` (`minSdk = 26` required by Smack `4.5.0` & `core-telecom 1.1.0`) |
 | Compose BOM | `androidx.compose:compose-bom` | `2026.12.00` | Material 3 `1.5.0` |
 | Navigation Compose | `androidx.navigation:navigation-compose` | `2.10.2` | Type-safe Kotlin routes |
 | Coroutines | `org.jetbrains.kotlinx:kotlinx-coroutines-*` | `1.11.0` | Core, Android, Test |
