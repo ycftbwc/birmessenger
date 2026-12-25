@@ -27,13 +27,15 @@ kotlin {
     }
 }
 
-configurations.configureEach {
-    exclude(group = "org.junit.jupiter")
-    exclude(group = "org.mockito")
-    exclude(group = "xpp3", module = "xpp3")
-    exclude(group = "org.codelibs", module = "xpp3")
-    exclude(group = "com.google.protobuf", module = "protobuf-java")
-}
+configurations
+    .matching { !it.name.contains("lint", ignoreCase = true) }
+    .configureEach {
+        exclude(group = "org.junit.jupiter")
+        exclude(group = "org.mockito")
+        exclude(group = "xpp3")
+        exclude(group = "org.codelibs", module = "xpp3")
+        exclude(group = "com.google.protobuf", module = "protobuf-java")
+    }
 
 dependencies {
     api(projects.core.protocolApi)
