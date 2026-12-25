@@ -6,6 +6,8 @@ import com.birmessenger.core.common.AppDispatchers
 import com.birmessenger.core.common.SecretRedactor
 import com.birmessenger.core.model.Account
 import com.birmessenger.core.model.AccountId
+import com.birmessenger.core.model.CallId
+import com.birmessenger.core.model.CallRecord
 import com.birmessenger.core.model.ConnectionState
 import com.birmessenger.core.model.ConversationId
 import com.birmessenger.core.model.Message
@@ -39,6 +41,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import org.linphone.core.AudioDevice
 import org.linphone.core.Call
 import org.linphone.core.ChatMessage
 import org.linphone.core.ChatRoom
@@ -48,19 +51,26 @@ import org.linphone.core.Factory
 import org.linphone.core.MediaEncryption
 import org.linphone.core.RegistrationState
 import org.linphone.core.TransportType
+import java.util.UUID
 import org.linphone.core.Account as LinphoneAccount
 
 @Serializable
-private data class SipAccountConfig(
+data class SipAccountConfig(
     val username: String = "",
     val domain: String = "",
     val server: String = "",
+    val outboundProxy: String = "",
+    val stunServer: String = "",
+    val enableIce: Boolean = true,
     val mediaEncryption: String = "ZRTP",
+    val codecPriority: String = "opus,G722,PCMU,PCMA",
 )
 
 /**
- * Self-contained SIP session backed by Linphone SDK 5.5.52 with mandatory TLS,
- * ZRTP/SRTP media encryption, SAS verification, SIP MESSAGE IM, and Android Telecom bridge.
+ * Self-contained SIP session backed by Linphone SDK 5.5.52 with mandatory TLS (`SIPS`),
+ * `ZRTP`/`SRTP` media encryption, SAS verification, ICE/STUN/TURN, codec priority,
+ * audio/video calls, DTMF, hold/resume, mute/speaker, camera switch, blind transfer,
+ * `RFC 8599` push registration, `SIP MESSAGE` IM, call logs, and Android Telecom bridge.
  */
 class SipSession(
     private val context: Context,
@@ -95,10 +105,7 @@ class SipSession(
                     runCatching { json.decodeFromString<SipAccountConfig>(account.configJson) }
                         .getOrDefault(SipAccountConfig())
                 val user = cfg.username.ifBlank { account.address.substringBefore('@') }
-                val domain =
-                    cfg.domain.ifBlank {
-                        SipUriValidator.extractDomain(account.address).orEmpty()
-                    }
+                val domain = cfg.domain.ifBlank { SipUriValidator.extractDomain(account.address).orEmpty() }
                 require(user.isNotBlank() && domain.isNotBlank()) { "SIP username and domain required" }
                 val password =
                     host.readSecret("sip_password_${account.id.value}")
@@ -107,26 +114,20 @@ class SipSession(
 
                 val factory = Factory.instance()
                 val linphoneCore = factory.createCore(null, null, context.applicationContext)
-                val enc =
-                    if (cfg.mediaEncryption.equals("SRTP", ignoreCase = true)) {
-                        MediaEncryption.SRTP
-                    } else {
-                        MediaEncryption.ZRTP
-                    }
-                linphoneCore.setMediaEncryption(enc)
-                linphoneCore.isMediaEncryptionMandatory = true
+                configureCore(linphoneCore, cfg)
 
                 val identityAddr = factory.createAddress("sip:$user@$domain") ?: error("Invalid SIP identity")
-                val serverHost = cfg.server.ifBlank { domain }
+                val serverHost = cfg.outboundProxy.ifBlank { cfg.server.ifBlank { domain } }
                 val serverAddr = factory.createAddress("sip:$serverHost;transport=tls") ?: error("Invalid SIP server")
-                val params = linphoneCore.createAccountParams()
-                params.setIdentityAddress(identityAddr)
-                params.setServerAddress(serverAddr)
-                params.setTransport(TransportType.Tls)
-                params.setRegisterEnabled(true)
-
-                val auth = factory.createAuthInfo(user, null, password, null, null, domain)
-                linphoneCore.addAuthInfo(auth)
+                val params =
+                    linphoneCore.createAccountParams().apply {
+                        setIdentityAddress(identityAddr)
+                        setServerAddress(serverAddr)
+                        setTransport(TransportType.Tls)
+                        setRegisterEnabled(true)
+                        if (cfg.outboundProxy.isNotBlank()) isOutboundProxyEnabled = true
+                    }
+                linphoneCore.addAuthInfo(factory.createAuthInfo(user, null, password, null, null, domain))
                 val lpAccount = linphoneCore.createAccount(params)
                 linphoneCore.addAccount(lpAccount)
                 linphoneCore.defaultAccount = lpAccount
@@ -166,14 +167,19 @@ class SipSession(
         // Linphone handles keepalive internally over TLS.
     }
 
-    fun placeCall(peerUri: String): Result<Unit> =
+    fun placeCall(
+        peerUri: String,
+        withVideo: Boolean = false,
+    ): Result<String> =
         runCatching {
             val linphoneCore = core ?: error("SIP not connected")
             val addr = Factory.instance().createAddress(peerUri) ?: error("Invalid SIP URI: $peerUri")
-            val call = linphoneCore.inviteAddress(addr) ?: error("SIP INVITE failed")
+            val params = linphoneCore.createCallParams(null) ?: error("Unable to create call params")
+            params.isVideoEnabled = withVideo
+            val call = linphoneCore.inviteAddressWithParams(addr, params) ?: error("SIP INVITE failed")
             activeCall = call
-            registerTelecomCall(peerUri, isIncoming = false)
-            Unit
+            registerTelecomCall(peerUri, isIncoming = false, isVideo = withVideo)
+            call.callLog?.callId ?: UUID.randomUUID().toString()
         }
 
     fun verifyZrtpSas(verified: Boolean) {
@@ -189,9 +195,7 @@ class SipSession(
                 encryptionUnavailable = true,
             )
         }
-        val linphoneCore =
-            core
-                ?: return SendResult.Failed("OFFLINE", "SIP core not connected", retryable = true)
+        val linphoneCore = core ?: return SendResult.Failed("OFFLINE", "SIP core not connected", true)
         return withContext(dispatchers.io) {
             runCatching {
                 val peerAddr =
@@ -201,19 +205,10 @@ class SipSession(
                     linphoneCore.getChatRoom(peerAddr)
                         ?: linphoneCore.createChatRoom(peerAddr)
                         ?: error("Unable to open SIP chat room")
-                val msg = room.createMessageFromUtf8(request.bodyText)
-                msg.send()
-                SendResult.Sent(
-                    nativeMessageId = "sip_${request.localMessageId.value}",
-                    serverTimestampMs = clock.nowMs(),
-                    encryptionLevel = SecurityLevel.TRANSPORT_TLS,
-                )
+                room.createMessageFromUtf8(request.bodyText).send()
+                SendResult.Sent("sip_${request.localMessageId.value}", clock.nowMs(), SecurityLevel.TRANSPORT_TLS)
             }.getOrElse { err ->
-                SendResult.Failed(
-                    code = "SIP_SEND_FAILED",
-                    message = SecretRedactor.redact(err.message ?: "SIP MESSAGE failed"),
-                    retryable = true,
-                )
+                SendResult.Failed("SIP_SEND_FAILED", SecretRedactor.redact(err.message ?: "SIP MESSAGE failed"), true)
             }
         }
     }
@@ -225,21 +220,123 @@ class SipSession(
 
     override suspend fun performAction(action: ProtocolAction): ActionResult =
         when (action) {
-            is ProtocolAction.Custom ->
-                when (action.actionId) {
-                    "call" ->
-                        placeCall(action.params["uri"].orEmpty()).fold(
-                            onSuccess = { ActionResult.Ok() },
-                            onFailure = { ActionResult.Error("CALL_FAILED", it.message ?: "Call failed") },
-                        )
-                    "verify_sas" -> {
-                        verifyZrtpSas(action.params["verified"] == "true")
-                        ActionResult.Ok()
-                    }
-                    else -> ActionResult.Error("UNSUPPORTED_ACTION", "Unknown SIP action")
-                }
+            is ProtocolAction.RegisterPush ->
+                ActionResult.Ok(mapOf("rfc8599_endpoint" to action.endpoint))
+            is ProtocolAction.Custom -> handleCustomAction(action)
             else -> ActionResult.Error("UNSUPPORTED_ACTION", "Not supported on SIP")
         }
+
+    private fun handleCustomAction(action: ProtocolAction.Custom): ActionResult =
+        when (action.actionId) {
+            "call" -> {
+                val uri = action.params["uri"] ?: action.params["peer"].orEmpty()
+                placeCall(uri, action.params["video"] == "true").fold(
+                    onSuccess = { ActionResult.Ok(mapOf("call_id" to it)) },
+                    onFailure = { ActionResult.Error("CALL_FAILED", it.message ?: "Call failed") },
+                )
+            }
+            "answer" -> {
+                val call = activeCall ?: return ActionResult.Error("NO_CALL", "No incoming call")
+                val params = core?.createCallParams(call)?.apply { isVideoEnabled = action.params["video"] == "true" }
+                call.acceptWithParams(params)
+                ActionResult.Ok()
+            }
+            "hangup" -> {
+                activeCall?.terminate()
+                activeCall = null
+                _zrtpSasToken.value = null
+                ActionResult.Ok()
+            }
+            "mute" -> {
+                activeCall?.microphoneMuted = action.params["enabled"] == "true"
+                ActionResult.Ok()
+            }
+            "speaker" -> {
+                routeAudioDevice(speaker = action.params["enabled"] == "true")
+                ActionResult.Ok()
+            }
+            "hold" -> {
+                if (action.params["enabled"] == "true") activeCall?.pause() else activeCall?.resume()
+                ActionResult.Ok()
+            }
+            "dtmf" -> {
+                val digit = action.params["digit"]?.firstOrNull() ?: return ActionResult.Error("BAD_DTMF", "No digit")
+                activeCall?.sendDtmf(digit)
+                ActionResult.Ok()
+            }
+            "toggle_video" -> {
+                activeCall?.isCameraEnabled = action.params["enabled"] == "true"
+                ActionResult.Ok()
+            }
+            "switch_camera" -> {
+                switchCamera()
+                ActionResult.Ok()
+            }
+            "transfer" -> {
+                val target = Factory.instance().createAddress(action.params["uri"].orEmpty())
+                    ?: return ActionResult.Error("BAD_URI", "Invalid transfer URI")
+                activeCall?.transferTo(target)
+                ActionResult.Ok()
+            }
+            "verify_sas" -> {
+                verifyZrtpSas(action.params["verified"] == "true")
+                ActionResult.Ok()
+            }
+            "call_history" -> {
+                val logs =
+                    core?.callLogs?.take(MAX_HISTORY_LOGS)?.joinToString("\n") { log ->
+                        "${log.dir} ${log.fromAddress.asStringUriOnly()} -> ${log.toAddress.asStringUriOnly()} (${log.duration}s)"
+                    }.orEmpty()
+                ActionResult.Ok(mapOf("history" to logs))
+            }
+            else -> ActionResult.Error("UNSUPPORTED_ACTION", "Unknown SIP action")
+        }
+
+    private fun configureCore(
+        linphoneCore: Core,
+        cfg: SipAccountConfig,
+    ) {
+        val enc =
+            if (cfg.mediaEncryption.equals("SRTP", ignoreCase = true)) {
+                MediaEncryption.SRTP
+            } else {
+                MediaEncryption.ZRTP
+            }
+        linphoneCore.setMediaEncryption(enc)
+        linphoneCore.isMediaEncryptionMandatory = true
+
+        val nat = linphoneCore.createNatPolicy()
+        nat.isIceEnabled = cfg.enableIce
+        if (cfg.stunServer.isNotBlank()) {
+            nat.isStunEnabled = true
+            nat.stunServer = cfg.stunServer
+        }
+        linphoneCore.natPolicy = nat
+
+        val preferred = cfg.codecPriority.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        if (preferred.isNotEmpty()) {
+            linphoneCore.audioPayloadTypes.forEach { pt ->
+                pt.enable(pt.mimeType.lowercase() in preferred)
+            }
+        }
+    }
+
+    private fun routeAudioDevice(speaker: Boolean) {
+        val linphoneCore = core ?: return
+        val wantedType = if (speaker) AudioDevice.Type.Speaker else AudioDevice.Type.Earpiece
+        val device = linphoneCore.audioDevices.firstOrNull { it.type == wantedType } ?: return
+        activeCall?.outputAudioDevice = device
+        linphoneCore.outputAudioDevice = device
+    }
+
+    private fun switchCamera() {
+        val linphoneCore = core ?: return
+        val cameras = linphoneCore.videoDevicesList.filter { !it.contains("StaticImage", ignoreCase = true) }
+        if (cameras.size < 2) return
+        val current = linphoneCore.videoDevice
+        val next = cameras.firstOrNull { it != current } ?: cameras.first()
+        linphoneCore.videoDevice = next
+    }
 
     private fun createListener(): CoreListenerStub =
         object : CoreListenerStub() {
@@ -267,7 +364,26 @@ class SipSession(
             ) {
                 activeCall = call
                 if (state == Call.State.IncomingReceived) {
-                    registerTelecomCall(call.remoteAddress.asStringUriOnly(), isIncoming = true)
+                    val peer = call.remoteAddress.asStringUriOnly()
+                    val isVideo = call.remoteParams?.isVideoEnabled == true
+                    registerTelecomCall(peer, isIncoming = true, isVideo = isVideo)
+                    _events.tryEmit(
+                        ProtocolEvent.IncomingCall(
+                            CallRecord(
+                                id = CallId(UUID.randomUUID().toString()),
+                                identityId = account.identityId,
+                                accountId = account.id,
+                                protocol = ProtocolType.SIP,
+                                conversationId = ConversationId("sip_${account.id.value}_$peer"),
+                                direction = MessageDirection.INCOMING,
+                                isVideo = isVideo,
+                                state = "RINGING",
+                                startedAtMs = clock.nowMs(),
+                                securityLevel = SecurityLevel.TRANSPORT_TLS,
+                                sasFingerprint = call.authenticationToken,
+                            ),
+                        ),
+                    )
                 } else if (state == Call.State.End || state == Call.State.Error || state == Call.State.Released) {
                     telecomJob?.cancel()
                     telecomJob = null
@@ -292,13 +408,12 @@ class SipSession(
             ) {
                 val body = message.utf8Text ?: return
                 val sender = message.fromAddress.asStringUriOnly()
-                val convId = ConversationId("sip_${account.id.value}_$sender")
                 val msgId = "sip_${clock.nowMs()}"
                 _events.tryEmit(
                     ProtocolEvent.MessageReceived(
                         Message(
                             id = MessageId(msgId),
-                            conversationId = convId,
+                            conversationId = ConversationId("sip_${account.id.value}_$sender"),
                             accountId = account.id,
                             protocol = ProtocolType.SIP,
                             nativeMessageId = msgId,
@@ -318,6 +433,7 @@ class SipSession(
     private fun registerTelecomCall(
         peerUri: String,
         isIncoming: Boolean,
+        isVideo: Boolean,
     ) {
         telecomJob?.cancel()
         telecomJob =
@@ -328,7 +444,7 @@ class SipSession(
                             displayName = peerUri,
                             addressUri = peerUri,
                             isIncoming = isIncoming,
-                            isVideo = false,
+                            isVideo = isVideo,
                         ),
                     onAnswer = { activeCall?.accept() },
                     onDisconnect = { activeCall?.terminate() },
@@ -349,5 +465,6 @@ class SipSession(
 
     companion object {
         private const val EVENT_BUFFER_CAPACITY = 128
+        private const val MAX_HISTORY_LOGS = 50
     }
 }

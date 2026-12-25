@@ -38,6 +38,7 @@ data class MatrixRtcCallRequest(
 
 /**
  * Self-contained in-app MatrixRTC controller using LiveKit (Apache-2.0) and MSC4143/MSC4195.
+ * Supports mute, video toggle, camera switch, E2EE shared key, and Telecom bridge.
  * Never delegates calls to external Element Call or Jitsi apps.
  */
 class MatrixRtcCallController(
@@ -50,6 +51,12 @@ class MatrixRtcCallController(
     private var activeRoom: Room? = null
     private val _activeCall = MutableStateFlow<CallRecord?>(null)
     val activeCall: StateFlow<CallRecord?> = _activeCall.asStateFlow()
+
+    private val _isMuted = MutableStateFlow(false)
+    val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
+
+    private val _isVideoEnabled = MutableStateFlow(false)
+    val isVideoEnabled: StateFlow<Boolean> = _isVideoEnabled.asStateFlow()
 
     suspend fun joinCall(
         client: Client,
@@ -81,10 +88,10 @@ class MatrixRtcCallController(
                 )
             lkRoom.connect(request.livekitUrl, token)
             lkRoom.localParticipant.setMicrophoneEnabled(true)
-            if (request.withVideo) {
-                lkRoom.localParticipant.setCameraEnabled(true)
-            }
+            lkRoom.localParticipant.setCameraEnabled(request.withVideo)
             activeRoom = lkRoom
+            _isMuted.value = false
+            _isVideoEnabled.value = request.withVideo
             _activeCall.value =
                 CallRecord(
                     id = CallId(UUID.randomUUID().toString()),
@@ -97,32 +104,51 @@ class MatrixRtcCallController(
                     startedAtMs = request.nowMs,
                     securityLevel = SecurityLevel.E2EE_UNVERIFIED,
                 )
-            telecomJob?.cancel()
-            telecomJob =
-                scope.launch {
-                    telecomCallBridge.registerCall(
-                        request =
-                            VoipCallRequest(
-                                displayName = request.roomId,
-                                addressUri = "matrix:${request.roomId}",
-                                isIncoming = false,
-                                isVideo = request.withVideo,
-                            ),
-                        onAnswer = {},
-                        onDisconnect = { leaveCall() },
-                        onSetActive = {},
-                        onSetInactive = {},
-                        block = {},
-                    )
-                }
+            registerTelecom(request.roomId, request.withVideo)
             Unit
         }
+
+    suspend fun setMuted(muted: Boolean) {
+        _isMuted.value = muted
+        activeRoom?.localParticipant?.setMicrophoneEnabled(!muted)
+    }
+
+    suspend fun setVideoEnabled(enabled: Boolean) {
+        _isVideoEnabled.value = enabled
+        activeRoom?.localParticipant?.setCameraEnabled(enabled)
+    }
 
     fun leaveCall() {
         telecomJob?.cancel()
         telecomJob = null
         activeRoom?.disconnect()
         activeRoom = null
+        _isMuted.value = false
+        _isVideoEnabled.value = false
         _activeCall.value = _activeCall.value?.copy(state = "ENDED")
+    }
+
+    private fun registerTelecom(
+        roomId: String,
+        withVideo: Boolean,
+    ) {
+        telecomJob?.cancel()
+        telecomJob =
+            scope.launch {
+                telecomCallBridge.registerCall(
+                    request =
+                        VoipCallRequest(
+                            displayName = roomId,
+                            addressUri = "matrix:$roomId",
+                            isIncoming = false,
+                            isVideo = withVideo,
+                        ),
+                    onAnswer = {},
+                    onDisconnect = { leaveCall() },
+                    onSetActive = {},
+                    onSetInactive = {},
+                    block = {},
+                )
+            }
     }
 }

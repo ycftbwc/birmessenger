@@ -40,6 +40,36 @@ class XmppCustomXepsTest {
         val accept = XmppCustomXeps.buildJingleActionXml("proceed", "call-1")
         assertTrue(accept.contains("<proceed"))
     }
+
+    @Test
+    fun buildsSceOmemo2BookmarksMujiFtAndPushXml() {
+        val sce =
+            XmppCustomXeps.buildSceEnvelopeXml(
+                body = "Hi <bob> & friends",
+                fromJid = "alice@example.org",
+                toJid = "bob@example.org",
+                timestampIso = "2026-12-25T12:00:00Z",
+                rpad = "xyz",
+            )
+        assertTrue(sce.contains(XmppCustomXeps.NS_SCE))
+        assertEquals("Hi <bob> & friends", XmppCustomXeps.extractBodyFromSceEnvelope(sce))
+
+        assertTrue(XmppCustomXeps.buildOmemo2HeaderXml(1, "aXY=", "cGF5").contains(XmppCustomXeps.NS_OMEMO_2))
+        assertTrue(XmppCustomXeps.buildBookmark2Xml("Dev", "alice", true).contains(XmppCustomXeps.NS_BOOKMARKS_2))
+        assertTrue(XmppCustomXeps.buildJingleFileTransferXml("doc.pdf", 1024, "application/pdf", "aa==").contains(XmppCustomXeps.NS_JINGLE_FT))
+        assertTrue(XmppCustomXeps.buildMujiInviteXml("room@conf.example.org", true).contains(XmppCustomXeps.NS_MUJI))
+        assertTrue(XmppCustomXeps.buildPushEnableXml("push.example.org", "node1").contains(XmppCustomXeps.NS_PUSH))
+    }
+
+    @Test
+    fun parsesXep0393StylingSpans() {
+        val spans = XmppCustomXeps.parseXep0393Styling("> quoted\nHello *bold* _italic_ ~strike~ `code`")
+        assertTrue(spans.any { it is Xep0393Span.Quote && it.text == "quoted" })
+        assertTrue(spans.any { it is Xep0393Span.Bold && it.text == "bold" })
+        assertTrue(spans.any { it is Xep0393Span.Italic && it.text == "italic" })
+        assertTrue(spans.any { it is Xep0393Span.Strike && it.text == "strike" })
+        assertTrue(spans.any { it is Xep0393Span.Code && it.text == "code" })
+    }
 }
 
 class OmemoAesGcmMediaTest {

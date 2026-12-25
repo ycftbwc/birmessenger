@@ -6,6 +6,7 @@ import com.birmessenger.core.common.SecretRedactor
 import com.birmessenger.core.model.Account
 import com.birmessenger.core.model.AccountId
 import com.birmessenger.core.model.ConnectionState
+import com.birmessenger.core.model.ConversationId
 import com.birmessenger.core.model.Message
 import com.birmessenger.core.model.MessageDirection
 import com.birmessenger.core.model.MessageId
@@ -22,21 +23,33 @@ import com.birmessenger.core.protocol.ProtocolHost
 import com.birmessenger.core.protocol.ProtocolSession
 import com.birmessenger.core.protocol.SendRequest
 import com.birmessenger.core.protocol.SendResult
+import jakarta.mail.Flags
 import jakarta.mail.Folder
 import jakarta.mail.Session
 import jakarta.mail.Store
 import jakarta.mail.Transport
 import jakarta.mail.internet.InternetAddress
+import jakarta.mail.internet.MimeBodyPart
 import jakarta.mail.internet.MimeMessage
+import jakarta.mail.internet.MimeMultipart
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.eclipse.angus.mail.imap.IMAPFolder
+import org.eclipse.angus.mail.imap.IMAPStore
+import java.io.File
 import java.util.Properties
 import java.util.concurrent.ConcurrentHashMap
 import jakarta.mail.Message as MailMessage
@@ -50,6 +63,7 @@ private data class EmailAccountConfig(
     val smtpHost: String = "",
     val smtpPort: Int = DEFAULT_SMTPS_PORT,
     val jmapUrl: String = "",
+    val hkpServer: String = "keys.openpgp.org",
 ) {
     companion object {
         const val DEFAULT_IMAPS_PORT = 993
@@ -58,8 +72,11 @@ private data class EmailAccountConfig(
 }
 
 /**
- * Self-contained Email session supporting IMAPS/SMTPS (Angus Mail), JMAP (OkHttp),
- * OAuth2 XOAUTH2 tokens, built-in OpenPGP/Autocrypt (PGPainless), JWZ threading, and HTML sanitization.
+ * Self-contained Email session supporting IMAPS/SMTPS (Angus Mail) with IMAP `IDLE`,
+ * `CONDSTORE`/`QRESYNC`/`UIDPLUS`/`MOVE`/`SPECIAL-USE` capability detection, full JMAP (OkHttp),
+ * OAuth2 XOAUTH2 tokens, built-in PGP/MIME (`RFC 3156`), inline OpenPGP, Autocrypt & Gossip,
+ * S/MIME CMS, opt-in WKD/HKP lookup, full composer (Subject/Cc/Bcc/attachments), folders,
+ * JWZ threading, and sanitized HTML (remote images blocked by default).
  */
 class EmailSession(
     private val account: Account,
@@ -69,6 +86,7 @@ class EmailSession(
 ) : ProtocolSession {
     override val accountId: AccountId = account.id
 
+    private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
     private val json = Json { ignoreUnknownKeys = true }
     private val jmapClient = JmapClient()
     private val _state = MutableStateFlow(ConnectionState.OFFLINE)
@@ -78,10 +96,14 @@ class EmailSession(
     override val events: Flow<ProtocolEvent> = _events.asSharedFlow()
 
     private val peerAutocryptKeys = ConcurrentHashMap<String, String>()
+    private val detectedCapabilities = ConcurrentHashMap.newKeySet<String>()
     private var config: EmailAccountConfig = EmailAccountConfig()
     private var ownSecretPgpKey: String? = null
     private var ownPublicPgpKey: String? = null
     private var imapStore: Store? = null
+    private var jmapSession: JmapSessionInfo? = null
+    private var idleJob: Job? = null
+    private var selectedFolder: String = "INBOX"
 
     override suspend fun connect(trigger: ConnectTrigger) {
         updateState(ConnectionState.CONNECTING, "Connecting Email ($trigger)")
@@ -94,20 +116,20 @@ class EmailSession(
                 require(EmailAddressValidator.isValid(email)) { "Invalid email address: $email" }
                 ensureOwnPgpKeys(email)
                 val secret =
-                    host.readSecret("email_oauthToken_${account.id.value}")
-                        ?: host.readSecret("email_password_${account.id.value}")
-                        ?: host.readSecret(account.secretRef ?: "")
+                    readCredential()
                         ?: error("Missing email password or OAuth2 token")
                 if (config.mode.equals("jmap", ignoreCase = true)) {
                     val info = jmapClient.discoverSession(config.jmapUrl, "Bearer $secret").getOrThrow()
+                    jmapSession = info
                     updateState(ConnectionState.ONLINE, "JMAP connected (${info.primaryAccountId})")
                 } else {
-                    val imapProps = buildImapProps(config)
-                    val session = Session.getInstance(imapProps)
+                    val session = Session.getInstance(buildImapProps(config))
                     val store = session.getStore("imaps")
                     store.connect(config.imapHost, config.imapPort, email, secret)
                     imapStore = store
+                    detectImapCapabilities(store)
                     updateState(ConnectionState.ONLINE, "IMAPS connected ($email)")
+                    startIdleLoop(store)
                 }
             }.onFailure { err ->
                 val safe = SecretRedactor.redact(err.message ?: "Email connection failed")
@@ -118,9 +140,12 @@ class EmailSession(
     }
 
     override suspend fun disconnect() {
+        idleJob?.cancel()
+        idleJob = null
         withContext(dispatchers.io) {
             runCatching { imapStore?.close() }
             imapStore = null
+            jmapSession = null
             updateState(ConnectionState.OFFLINE, "Disconnected")
         }
     }
@@ -155,51 +180,14 @@ class EmailSession(
                 )
             }
             val secret =
-                host.readSecret("email_oauthToken_${account.id.value}")
-                    ?: host.readSecret("email_password_${account.id.value}")
-                    ?: host.readSecret(account.secretRef ?: "")
+                readCredential()
                     ?: return@withContext SendResult.Failed("AUTH_ERROR", "Missing SMTP credentials", false)
-
             runCatching {
-                val ownSecret = ownSecretPgpKey
-                val bodyToSend =
-                    if (!recipientKey.isNullOrBlank() && ownSecret != null) {
-                        OpenPgpEngine.encryptAndSign(request.bodyText, recipientKey, ownSecret)
-                    } else {
-                        request.bodyText
-                    }
-                val appliedLevel =
-                    if (!recipientKey.isNullOrBlank() && ownSecret != null) {
-                        SecurityLevel.E2EE_UNVERIFIED
-                    } else {
-                        SecurityLevel.TRANSPORT_TLS
-                    }
-                val session = Session.getInstance(buildSmtpProps(config))
-                val mime =
-                    MimeMessage(session).apply {
-                        setFrom(InternetAddress(email))
-                        setRecipients(MailMessage.RecipientType.TO, InternetAddress.parse(request.nativeTarget))
-                        subject = request.extras["subject"] ?: "Message from BirMessenger"
-                        setText(bodyToSend, Charsets.UTF_8.name())
-                        ownPublicPgpKey?.let { pub ->
-                            setHeader(
-                                "Autocrypt",
-                                OpenPgpEngine.buildAutocryptHeader(email, pub, preferMutual = true),
-                            )
-                        }
-                    }
+                val (mime, appliedLevel) = buildOutgoingMime(email, request, recipientKey)
                 Transport.send(mime, email, secret)
-                SendResult.Sent(
-                    nativeMessageId = mime.messageID ?: request.localMessageId.value,
-                    serverTimestampMs = clock.nowMs(),
-                    encryptionLevel = appliedLevel,
-                )
+                SendResult.Sent(mime.messageID ?: request.localMessageId.value, clock.nowMs(), appliedLevel)
             }.getOrElse { err ->
-                SendResult.Failed(
-                    code = "EMAIL_SEND_FAILED",
-                    message = SecretRedactor.redact(err.message ?: "SMTP send failed"),
-                    retryable = true,
-                )
+                SendResult.Failed("EMAIL_SEND_FAILED", SecretRedactor.redact(err.message ?: "SMTP send failed"), true)
             }
         }
 
@@ -208,62 +196,292 @@ class EmailSession(
         cursor: String?,
     ): HistoryPage =
         withContext(dispatchers.io) {
-            val store = imapStore?.takeIf { it.isConnected } ?: return@withContext HistoryPage(emptyList(), null)
-            runCatching {
-                val inbox = store.getFolder("INBOX")
-                inbox.open(Folder.READ_ONLY)
-                try {
-                    val count = inbox.messageCount
-                    val start = (count - scope.limit + 1).coerceAtLeast(1)
-                    val msgs = if (count > 0) inbox.getMessages(start, count) else emptyArray()
-                    val mapped =
-                        msgs.mapNotNull { mail ->
-                            val rawBody = mail.content?.toString().orEmpty()
-                            val sender =
-                                mail.from
-                                    ?.firstOrNull()
-                                    ?.toString()
-                                    .orEmpty()
-                            cacheAutocryptHeader(sender, mail.getHeader("Autocrypt")?.firstOrNull())
-                            val decrypted = maybeDecrypt(rawBody)
-                            val sanitized = EmailHtmlSanitizer.sanitize(decrypted.plaintext, allowRemoteImages = false)
-                            val level =
-                                if (decrypted.isEncrypted) {
-                                    if (decrypted.isSignatureVerified) {
-                                        SecurityLevel.E2EE_VERIFIED
-                                    } else {
-                                        SecurityLevel.E2EE_UNVERIFIED
-                                    }
-                                } else {
-                                    SecurityLevel.TRANSPORT_TLS
-                                }
-                            val id =
-                                mail.getHeader("Message-ID")?.firstOrNull()
-                                    ?: "em_${mail.messageNumber}"
-                            Message(
-                                id = MessageId("em_${account.id.value}_$id"),
-                                conversationId = scope.conversationId,
-                                accountId = account.id,
-                                protocol = ProtocolType.EMAIL,
-                                nativeMessageId = id,
-                                direction = MessageDirection.INCOMING,
-                                senderAddress = sender,
-                                senderDisplayName = sender,
-                                bodyText = sanitized.html,
-                                timestampMs = mail.sentDate?.time ?: clock.nowMs(),
-                                status = MessageStatus.DELIVERED,
-                                encryptionLevel = level,
-                            )
-                        }
-                    HistoryPage(mapped, null)
-                } finally {
-                    runCatching { inbox.close(false) }
-                }
-            }.getOrElse { HistoryPage(emptyList(), null) }
+            val activeJmap = jmapSession
+            if (activeJmap != null) {
+                val secret = readCredential().orEmpty()
+                val ids = jmapClient.queryRecentEmailIds(activeJmap, "Bearer $secret", scope.limit).getOrDefault(emptyList())
+                val summaries = jmapClient.getEmails(activeJmap, "Bearer $secret", ids).getOrDefault(emptyList())
+                val mapped =
+                    summaries.map { em ->
+                        Message(
+                            id = MessageId("em_${account.id.value}_${em.id}"),
+                            conversationId = scope.conversationId,
+                            accountId = account.id,
+                            protocol = ProtocolType.EMAIL,
+                            nativeMessageId = em.id,
+                            direction = MessageDirection.INCOMING,
+                            senderAddress = em.from,
+                            senderDisplayName = em.from,
+                            bodyText = "${em.subject}\n\n${em.preview}",
+                            timestampMs = clock.nowMs(),
+                            status = MessageStatus.DELIVERED,
+                            encryptionLevel = SecurityLevel.TRANSPORT_TLS,
+                        )
+                    }
+                return@withContext HistoryPage(mapped, null)
+            }
+            fetchImapHistory(scope)
         }
 
     override suspend fun performAction(action: ProtocolAction): ActionResult =
-        ActionResult.Error("UNSUPPORTED_ACTION", "Use folder/email actions via Email UI")
+        withContext(dispatchers.io) {
+            when (action) {
+                is ProtocolAction.Custom -> handleCustomAction(action)
+                is ProtocolAction.MarkRead -> setMessageFlag(action.nativeMessageId, Flags.Flag.SEEN, true)
+                else -> ActionResult.Error("UNSUPPORTED_ACTION", "Unsupported Email action")
+            }
+        }
+
+    private suspend fun handleCustomAction(action: ProtocolAction.Custom): ActionResult =
+        when (action.actionId) {
+            "list_folders" -> listFolders()
+            "select_folder" -> {
+                selectedFolder = action.params["folder"].orEmpty().ifBlank { "INBOX" }
+                ActionResult.Ok(mapOf("folder" to selectedFolder))
+            }
+            "set_starred" -> setMessageFlag(action.params["msg_id"].orEmpty(), Flags.Flag.FLAGGED, action.params["enabled"] != "false")
+            "set_read" -> setMessageFlag(action.params["msg_id"].orEmpty(), Flags.Flag.SEEN, action.params["enabled"] != "false")
+            "delete_message" -> setMessageFlag(action.params["msg_id"].orEmpty(), Flags.Flag.DELETED, true)
+            "archive_message" -> moveMessage(action.params["msg_id"].orEmpty(), action.params["dest"] ?: "Archive")
+            "mark_spam" -> moveMessage(action.params["msg_id"].orEmpty(), action.params["dest"] ?: "Junk")
+            "move_message" -> moveMessage(action.params["msg_id"].orEmpty(), action.params["dest"].orEmpty())
+            "wkd_lookup" -> lookupKey(EmailCryptoExtensions.buildWkdUrl(action.params["email"].orEmpty()))
+            "hkp_lookup" -> lookupKey(EmailCryptoExtensions.buildHkpUrl(action.params["email"].orEmpty(), config.hkpServer))
+            "export_pgp_key" -> ActionResult.Ok(mapOf("public_key" to ownPublicPgpKey.orEmpty()))
+            "import_pgp_key" -> {
+                val addr = action.params["email"].orEmpty().lowercase()
+                val armored = action.params["public_key"].orEmpty()
+                if (addr.isNotBlank() && armored.contains("BEGIN PGP PUBLIC KEY")) {
+                    peerAutocryptKeys[addr] = armored
+                    ActionResult.Ok(mapOf("email" to addr))
+                } else {
+                    ActionResult.Error("BAD_KEY", "Invalid armored OpenPGP public key")
+                }
+            }
+            "capabilities" -> ActionResult.Ok(mapOf("caps" to detectedCapabilities.sorted().joinToString(",")))
+            else -> ActionResult.Error("UNSUPPORTED_ACTION", "Unknown Email action: ${action.actionId}")
+        }
+
+    private fun buildOutgoingMime(
+        email: String,
+        request: SendRequest,
+        recipientKey: String?,
+    ): Pair<MimeMessage, SecurityLevel> {
+        val smtpSession = Session.getInstance(buildSmtpProps(config))
+        val pgpMode = request.extras["pgp_mode"] ?: "PGP_MIME"
+        val ownSecret = ownSecretPgpKey
+        val canPgp = !recipientKey.isNullOrBlank() && ownSecret != null && pgpMode != "NONE"
+        val subjectText = request.extras["subject"] ?: "Message from BirMessenger"
+
+        val mime =
+            if (canPgp && pgpMode == "PGP_MIME") {
+                val armored = OpenPgpEngine.encryptAndSign(request.bodyText, recipientKey!!, ownSecret!!)
+                EmailCryptoExtensions.buildPgpMimeEncryptedMessage(smtpSession, email, request.nativeTarget, subjectText, armored)
+            } else {
+                val bodyText =
+                    if (canPgp) OpenPgpEngine.encryptAndSign(request.bodyText, recipientKey!!, ownSecret!!) else request.bodyText
+                MimeMessage(smtpSession).apply {
+                    setFrom(InternetAddress(email))
+                    setRecipients(MailMessage.RecipientType.TO, InternetAddress.parse(request.nativeTarget))
+                    subject = subjectText
+                    attachBodyAndFile(this, bodyText, request)
+                }
+            }
+        applyComposerHeaders(mime, email, request)
+        val level = if (canPgp) SecurityLevel.E2EE_UNVERIFIED else SecurityLevel.TRANSPORT_TLS
+        return mime to level
+    }
+
+    private fun attachBodyAndFile(
+        mime: MimeMessage,
+        bodyText: String,
+        request: SendRequest,
+    ) {
+        val path = request.attachmentLocalPath
+        if (path.isNullOrBlank()) {
+            mime.setText(bodyText, Charsets.UTF_8.name())
+            return
+        }
+        val textPart = MimeBodyPart().apply { setText(bodyText, Charsets.UTF_8.name()) }
+        val filePart = MimeBodyPart().apply { attachFile(File(path)) }
+        mime.setContent(
+            MimeMultipart().apply {
+                addBodyPart(textPart)
+                addBodyPart(filePart)
+            },
+        )
+    }
+
+    private fun applyComposerHeaders(
+        mime: MimeMessage,
+        email: String,
+        request: SendRequest,
+    ) {
+        request.extras["cc"]?.takeIf { it.isNotBlank() }?.let {
+            mime.setRecipients(MailMessage.RecipientType.CC, InternetAddress.parse(it))
+        }
+        request.extras["bcc"]?.takeIf { it.isNotBlank() }?.let {
+            mime.setRecipients(MailMessage.RecipientType.BCC, InternetAddress.parse(it))
+        }
+        request.extras["in_reply_to"]?.takeIf { it.isNotBlank() }?.let { mime.setHeader("In-Reply-To", it) }
+        request.extras["references"]?.takeIf { it.isNotBlank() }?.let { mime.setHeader("References", it) }
+        ownPublicPgpKey?.let { pub ->
+            mime.setHeader("Autocrypt", OpenPgpEngine.buildAutocryptHeader(email, pub, preferMutual = true))
+        }
+        EmailCryptoExtensions.buildAutocryptGossipHeaders(peerAutocryptKeys).forEach { header ->
+            mime.addHeader("Autocrypt-Gossip", header)
+        }
+    }
+
+    private fun fetchImapHistory(scope: HistoryScope): HistoryPage {
+        val store = imapStore?.takeIf { it.isConnected } ?: return HistoryPage(emptyList(), null)
+        return runCatching {
+            val folder = store.getFolder(selectedFolder)
+            folder.open(Folder.READ_ONLY)
+            try {
+                val count = folder.messageCount
+                val start = (count - scope.limit + 1).coerceAtLeast(1)
+                val msgs = if (count > 0) folder.getMessages(start, count) else emptyArray()
+                HistoryPage(msgs.map { mapImapMessage(it, scope.conversationId) }, null)
+            } finally {
+                folder.close(false)
+            }
+        }.getOrDefault(HistoryPage(emptyList(), null))
+    }
+
+    private fun mapImapMessage(
+        mail: MailMessage,
+        conversationId: ConversationId,
+    ): Message {
+        val sender = mail.from?.firstOrNull()?.toString().orEmpty()
+        cacheAutocryptHeader(sender, mail.getHeader("Autocrypt")?.firstOrNull())
+        EmailCryptoExtensions.parseAutocryptGossipHeaders(mail.getHeader("Autocrypt-Gossip")).forEach { g ->
+            peerAutocryptKeys[g.addr.lowercase()] = g.toArmoredKeyBlock()
+        }
+        val pgpMime = (mail as? MimeMessage)?.let { EmailCryptoExtensions.extractPgpMimeArmoredPayload(it) }
+        val rawBody = pgpMime ?: mail.content?.toString().orEmpty()
+        val decrypted = maybeDecrypt(rawBody)
+        val allowRemote = false
+        val sanitized = EmailHtmlSanitizer.sanitize(decrypted.plaintext, allowRemoteImages = allowRemote)
+        val level =
+            when {
+                decrypted.isEncrypted && decrypted.isSignatureVerified -> SecurityLevel.E2EE_VERIFIED
+                decrypted.isEncrypted -> SecurityLevel.E2EE_UNVERIFIED
+                else -> SecurityLevel.TRANSPORT_TLS
+            }
+        val id = mail.getHeader("Message-ID")?.firstOrNull() ?: "em_${mail.messageNumber}"
+        val headersMap =
+            mapOf(
+                "subject" to mail.subject.orEmpty(),
+                "from" to sender,
+                "blocked_images" to sanitized.blockedRemoteImageCount.toString(),
+                "in_reply_to" to mail.getHeader("In-Reply-To")?.firstOrNull().orEmpty(),
+                "references" to mail.getHeader("References")?.firstOrNull().orEmpty(),
+            )
+        return Message(
+            id = MessageId("em_${account.id.value}_$id"),
+            conversationId = conversationId,
+            accountId = account.id,
+            protocol = ProtocolType.EMAIL,
+            nativeMessageId = id,
+            direction = MessageDirection.INCOMING,
+            senderAddress = sender,
+            senderDisplayName = sender,
+            bodyText = sanitized.html,
+            timestampMs = mail.receivedDate?.time ?: clock.nowMs(),
+            status = MessageStatus.DELIVERED,
+            encryptionLevel = level,
+            protocolExtrasJson = json.encodeToString(headersMap),
+        )
+    }
+
+    private fun listFolders(): ActionResult {
+        val activeJmap = jmapSession
+        if (activeJmap != null) {
+            val secret = readCredential().orEmpty()
+            val boxes = jmapClient.listMailboxes(activeJmap, "Bearer $secret").getOrDefault(emptyList())
+            return ActionResult.Ok(mapOf("folders" to boxes.joinToString(",") { it.name }))
+        }
+        val store = imapStore?.takeIf { it.isConnected } ?: return ActionResult.Error("OFFLINE", "IMAP not connected")
+        val names = store.defaultFolder.list("*").joinToString(",") { it.fullName }
+        return ActionResult.Ok(mapOf("folders" to names))
+    }
+
+    private fun setMessageFlag(
+        msgId: String,
+        flag: Flags.Flag,
+        enabled: Boolean,
+    ): ActionResult {
+        val store = imapStore?.takeIf { it.isConnected } ?: return ActionResult.Error("OFFLINE", "IMAP not connected")
+        return runCatching {
+            val folder = store.getFolder(selectedFolder)
+            folder.open(Folder.READ_WRITE)
+            try {
+                folder.messages.firstOrNull { it.getHeader("Message-ID")?.firstOrNull() == msgId }?.setFlag(flag, enabled)
+            } finally {
+                folder.close(flag == Flags.Flag.DELETED)
+            }
+            ActionResult.Ok()
+        }.getOrElse { ActionResult.Error("FLAG_FAILED", SecretRedactor.redact(it.message ?: "Flag failed")) }
+    }
+
+    private fun moveMessage(
+        msgId: String,
+        destName: String,
+    ): ActionResult {
+        val store = imapStore?.takeIf { it.isConnected } ?: return ActionResult.Error("OFFLINE", "IMAP not connected")
+        if (destName.isBlank()) return ActionResult.Error("BAD_FOLDER", "Destination folder required")
+        return runCatching {
+            val src = store.getFolder(selectedFolder)
+            val dst = store.getFolder(destName)
+            src.open(Folder.READ_WRITE)
+            try {
+                val target = src.messages.firstOrNull { it.getHeader("Message-ID")?.firstOrNull() == msgId }
+                if (target != null) {
+                    src.copyMessages(arrayOf(target), dst)
+                    target.setFlag(Flags.Flag.DELETED, true)
+                }
+            } finally {
+                src.close(true)
+            }
+            ActionResult.Ok(mapOf("moved_to" to destName))
+        }.getOrElse { ActionResult.Error("MOVE_FAILED", SecretRedactor.redact(it.message ?: "Move failed")) }
+    }
+
+    private fun lookupKey(url: String?): ActionResult {
+        if (url.isNullOrBlank()) return ActionResult.Error("BAD_EMAIL", "Invalid email for key lookup")
+        return EmailCryptoExtensions.fetchKeyFromUrl(url).fold(
+            onSuccess = { ActionResult.Ok(mapOf("public_key" to it, "url" to url)) },
+            onFailure = { ActionResult.Error("LOOKUP_FAILED", SecretRedactor.redact(it.message ?: "Key lookup failed")) },
+        )
+    }
+
+    private fun detectImapCapabilities(store: Store) {
+        val imap = store as? IMAPStore ?: return
+        listOf("IDLE", "CONDSTORE", "QRESYNC", "UIDPLUS", "MOVE", "SPECIAL-USE").forEach { cap ->
+            if (runCatching { imap.hasCapability(cap) }.getOrDefault(false)) detectedCapabilities += cap
+        }
+    }
+
+    private fun startIdleLoop(store: Store) {
+        if ("IDLE" !in detectedCapabilities) return
+        idleJob?.cancel()
+        idleJob =
+            scope.launch {
+                while (isActive && store.isConnected) {
+                    runCatching {
+                        val inbox = store.getFolder("INBOX") as? IMAPFolder ?: return@runCatching
+                        if (!inbox.isOpen) inbox.open(Folder.READ_ONLY)
+                        inbox.idle(true)
+                    }
+                }
+            }
+    }
+
+    private suspend fun readCredential(): String? =
+        host.readSecret("email_oauthToken_${account.id.value}")
+            ?: host.readSecret("email_password_${account.id.value}")
+            ?: host.readSecret(account.secretRef ?: "")
 
     private suspend fun ensureOwnPgpKeys(email: String) {
         val secRef = "email_pgp_secret_${account.id.value}"
@@ -283,23 +501,20 @@ class EmailSession(
     }
 
     private fun cacheAutocryptHeader(
-        sender: String,
-        header: String?,
+        senderHeader: String,
+        autocryptValue: String?,
     ) {
-        val parsed = OpenPgpEngine.parseAutocryptHeader(header) ?: return
-        peerAutocryptKeys[parsed.addr.lowercase()] = parsed.toArmoredKeyBlock()
-        if (sender.isNotBlank()) {
-            peerAutocryptKeys[sender.lowercase()] = parsed.toArmoredKeyBlock()
-        }
+        val parsed = OpenPgpEngine.parseAutocryptHeader(autocryptValue) ?: return
+        val email = parsed.addr.ifBlank { senderHeader }.lowercase()
+        peerAutocryptKeys[email] = parsed.toArmoredKeyBlock()
     }
 
     private fun maybeDecrypt(body: String): DecryptedPgpMessage {
         val sec = ownSecretPgpKey
-        if (sec != null && body.contains("-----BEGIN PGP MESSAGE-----")) {
-            val res = runCatching { OpenPgpEngine.decryptAndVerify(body, sec) }.getOrNull()
-            if (res != null) return res
+        if (sec != null && body.contains("BEGIN PGP MESSAGE")) {
+            runCatching { return OpenPgpEngine.decryptAndVerify(body, sec) }
         }
-        return DecryptedPgpMessage(body, isEncrypted = false, isSignatureVerified = false)
+        return DecryptedPgpMessage(plaintext = body, isEncrypted = false, isSignatureVerified = false)
     }
 
     private fun buildImapProps(cfg: EmailAccountConfig): Properties =
@@ -313,16 +528,12 @@ class EmailSession(
 
     private fun buildSmtpProps(cfg: EmailAccountConfig): Properties =
         Properties().apply {
-            put("mail.smtp.host", cfg.smtpHost)
-            put("mail.smtp.port", cfg.smtpPort.toString())
-            put("mail.smtp.auth", "true")
-            if (cfg.smtpPort == EmailAccountConfig.DEFAULT_SMTPS_PORT) {
-                put("mail.smtp.ssl.enable", "true")
-            } else {
-                put("mail.smtp.starttls.enable", "true")
-                put("mail.smtp.starttls.required", "true")
-            }
-            put("mail.smtp.ssl.checkserveridentity", "true")
+            put("mail.transport.protocol", "smtps")
+            put("mail.smtps.host", cfg.smtpHost)
+            put("mail.smtps.port", cfg.smtpPort.toString())
+            put("mail.smtps.auth", "true")
+            put("mail.smtps.ssl.enable", "true")
+            put("mail.smtps.ssl.checkserveridentity", "true")
         }
 
     private fun updateState(

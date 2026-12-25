@@ -115,3 +115,50 @@ object WebxdcSandboxConfigurator {
     const val LOCAL_ORIGIN = "https://webxdc.local/"
     private const val HTTP_FORBIDDEN = 403
 }
+
+/**
+ * Safely unpacks `.xdc` zip archives rejecting Zip-Slip (`../`) traversal entries.
+ */
+object WebxdcZipExtractor {
+    fun extractSafely(
+        xdcFile: File,
+        targetDir: File,
+    ): Result<File> =
+        runCatching {
+            val root = targetDir.canonicalFile.apply { mkdirs() }
+            java.util.zip.ZipInputStream(FileInputStream(xdcFile)).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    val out = File(root, entry.name).canonicalFile
+                    require(out.path.startsWith(root.path + File.separator)) {
+                        "Blocked Zip-Slip path: ${entry.name}"
+                    }
+                    if (entry.isDirectory) {
+                        out.mkdirs()
+                    } else {
+                        out.parentFile?.mkdirs()
+                        out.outputStream().use { fos -> zis.copyTo(fos) }
+                    }
+                    zis.closeEntry()
+                    entry = zis.nextEntry
+                }
+            }
+            root
+        }
+
+    fun buildWebxdcShimJs(
+        selfAddr: String,
+        selfName: String,
+    ): String {
+        val safeAddr = selfAddr.replace("'", "\\'")
+        val safeName = selfName.replace("'", "\\'")
+        return "window.webxdc = {" +
+            "selfAddr: '$safeAddr', selfName: '$safeName'," +
+            "sendUpdate: function(u, d) { window.BirWebxdcHost.sendStatusUpdate(JSON.stringify(u), d || ''); }," +
+            "setUpdateListener: function(cb, serial) {" +
+            " var list = JSON.parse(window.BirWebxdcHost.getStatusUpdates(serial || 0) || '[]');" +
+            " list.forEach(cb);" +
+            " return Promise.resolve(); }" +
+            "};"
+    }
+}

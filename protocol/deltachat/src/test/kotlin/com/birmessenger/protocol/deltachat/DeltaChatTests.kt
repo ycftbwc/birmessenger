@@ -10,6 +10,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlin.io.path.createTempDirectory
 
 class DeltaChatTests {
@@ -52,6 +55,17 @@ class DeltaChatTests {
             assertNotNull(WebxdcSecurityPolicy.resolveSafeAsset(dir, "/index.html"))
             assertEquals(index.canonicalFile, WebxdcSecurityPolicy.resolveSafeAsset(dir, "index.html"))
             assertNull(WebxdcSecurityPolicy.resolveSafeAsset(dir, "../../etc/passwd"))
+
+            val xdc = File(dir, "app.xdc")
+            ZipOutputStream(FileOutputStream(xdc)).use { zos ->
+                zos.putNextEntry(ZipEntry("index.html"))
+                zos.write("<h1>xdc</h1>".toByteArray())
+                zos.closeEntry()
+            }
+            val extracted = WebxdcZipExtractor.extractSafely(xdc, File(dir, "out")).getOrThrow()
+            assertTrue(File(extracted, "index.html").isFile)
+            val shim = WebxdcZipExtractor.buildWebxdcShimJs("alice@example.org", "Alice")
+            assertTrue(shim.contains("window.webxdc"))
         } finally {
             dir.deleteRecursively()
         }

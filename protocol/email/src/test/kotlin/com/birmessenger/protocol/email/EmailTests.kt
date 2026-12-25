@@ -1,10 +1,12 @@
 package com.birmessenger.protocol.email
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.MessageDigest
 
 class EmailTests {
     @Test
@@ -27,6 +29,37 @@ class EmailTests {
         assertTrue(decrypted.isEncrypted)
         assertTrue(decrypted.isSignatureVerified)
         assertEquals(secretText, decrypted.plaintext)
+
+        val mime =
+            EmailCryptoExtensions.buildPgpMimeEncryptedMessage(
+                EmailCryptoExtensions.defaultEmptySession(),
+                "alice@example.org",
+                "bob@example.org",
+                "PGP/MIME Test",
+                armored,
+            )
+        val extracted = EmailCryptoExtensions.extractPgpMimeArmoredPayload(mime)
+        assertNotNull(extracted)
+        assertTrue(extracted!!.contains("BEGIN PGP MESSAGE"))
+
+        val gossip = EmailCryptoExtensions.buildAutocryptGossipHeaders(mapOf("bob@example.org" to bob.armoredPublicKey))
+        val parsedGossip = EmailCryptoExtensions.parseAutocryptGossipHeaders(gossip.toTypedArray())
+        assertEquals(1, parsedGossip.size)
+        assertEquals("bob@example.org", parsedGossip.first().addr)
+    }
+
+    @Test
+    fun encodesWkdZBase32AndRoundTripsSmimeCms() {
+        val sha1 = MessageDigest.getInstance("SHA-1").digest("joe".toByteArray(Charsets.UTF_8))
+        assertEquals("iy9q119eutrkn8s1mk4r39qejnbu3n5q", EmailCryptoExtensions.encodeWkdZBase32(sha1))
+        val wkdUrl = EmailCryptoExtensions.buildWkdUrl("Joe.Doe@Example.ORG")
+        assertTrue(wkdUrl!!.startsWith("https://example.org/.well-known/openpgpkey/hu/"))
+        assertTrue(EmailCryptoExtensions.buildHkpUrl("joe@example.org").contains("keys.openpgp.org"))
+
+        val (cert, key) = EmailCryptoExtensions.generateSelfSignedSmimeIdentity("alice@example.org")
+        val plain = "Confidential S/MIME payload".toByteArray(Charsets.UTF_8)
+        val cms = EmailCryptoExtensions.encryptSmimeCms(plain, cert)
+        assertArrayEquals(plain, EmailCryptoExtensions.decryptSmimeCms(cms, key))
     }
 
     @Test
