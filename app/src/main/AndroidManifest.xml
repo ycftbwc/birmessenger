@@ -33,7 +33,7 @@
         <service
             android:name="com.birmessenger.core.service.ConnectionForegroundService"
             android:exported="false"
-            android:foregroundServiceType="remoteMessaging|phoneCall|microphone" />
+            android:foregroundServiceType="remoteMessaging" />
     </application>
 
 </manifest>

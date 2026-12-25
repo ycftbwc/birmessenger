@@ -17,12 +17,11 @@ class FallbackSyncWorker(
     KoinComponent {
     private val coordinator: ConnectionCoordinator by inject()
 
-    override suspend fun doWork(): Result {
-        return runCatching {
+    override suspend fun doWork(): Result =
+        runCatching {
             coordinator.start(ConnectTrigger.PERIODIC_SYNC)
             Result.success()
         }.getOrElse {
             Result.retry()
         }
-    }
 }
