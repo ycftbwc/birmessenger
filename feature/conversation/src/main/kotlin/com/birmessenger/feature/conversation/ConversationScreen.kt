@@ -143,11 +143,11 @@ fun ConversationScreen(
                         },
                         onTogglePin = {
                             showMenu = false
-                            viewModel.togglePinned()
+                            viewModel.toggleConversationFlag(archive = false)
                         },
                         onToggleArchive = {
                             showMenu = false
-                            viewModel.toggleArchiveConversation()
+                            viewModel.toggleConversationFlag(archive = true)
                         },
                         onOpenExtensions = {
                             showMenu = false
@@ -201,11 +201,9 @@ fun ConversationScreen(
                         quotedMessage = message.replyToMessageId?.let { messageById[it] },
                         reactions = state.reactions[message.id].orEmpty(),
                         attachments = state.attachments[message.id].orEmpty(),
-                        isStarred = message.id.value in state.starredIds,
-                        chatTheme = chatTheme,
-                        darkTheme = darkTheme,
+                        style = MessageBubbleStyle(chatTheme, darkTheme, message.id.value in state.starredIds),
                         onClick = { selectedMessage = message },
-                        onSwipeReply = { viewModel.startReply(message) },
+                        onSwipeReply = { viewModel.beginReplyOrEdit(message, isEdit = false) },
                     )
                 }
             }
@@ -508,7 +506,7 @@ private fun ConversationOverlays(params: ConversationOverlayState) {
                 MessageActionCallbacks(
                     onDismiss = params.onDismissMessage,
                     onReply = {
-                        viewModel.startReply(msg)
+                        viewModel.beginReplyOrEdit(msg, isEdit = false)
                         params.onDismissMessage()
                     },
                     onCopy = {
@@ -532,7 +530,7 @@ private fun ConversationOverlays(params: ConversationOverlayState) {
                         params.onDismissMessage()
                     },
                     onEdit = {
-                        viewModel.startEdit(msg)
+                        viewModel.beginReplyOrEdit(msg, isEdit = true)
                         params.onDismissMessage()
                     },
                     onRetract = {
@@ -581,7 +579,7 @@ private fun ConversationOverlays(params: ConversationOverlayState) {
                 conversation = conv,
                 onDismiss = params.onDismissSettings,
                 onTogglePin = {
-                    viewModel.togglePinned()
+                    viewModel.toggleConversationFlag(archive = false)
                     params.onDismissSettings()
                 },
                 onSetMute = {
@@ -621,7 +619,7 @@ private fun PromptDialogs(
     state.downgradePrompt?.let { prompt ->
         val d = prompt.decision
         AlertDialog(
-            onDismissRequest = viewModel::dismissDowngrade,
+            onDismissRequest = { viewModel.resolveDowngrade(confirm = false) },
             title = { Text("Encryption downgrade warning") },
             text = {
                 Text(
@@ -630,24 +628,32 @@ private fun PromptDialogs(
                         "${d.preferredSecurity.label}. Send anyway?",
                 )
             },
-            confirmButton = { TextButton(onClick = viewModel::confirmDowngrade) { Text("Send with lower security") } },
-            dismissButton = { TextButton(onClick = viewModel::dismissDowngrade) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(onClick = { viewModel.resolveDowngrade(confirm = true) }) {
+                    Text("Send with lower security")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.resolveDowngrade(confirm = false) }) { Text("Cancel") }
+            },
         )
     }
     state.fallbackPrompt?.let { prompt ->
         val d = prompt.decision
         AlertDialog(
-            onDismissRequest = viewModel::dismissSuggestedFallback,
+            onDismissRequest = { viewModel.resolveFallback(accept = false) },
             title = { Text("Try another protocol?") },
             text = {
                 Text("${d.reason}. Send via ${d.candidateAddress.protocol.displayName} (${d.candidateSecurity.label})?")
             },
             confirmButton = {
-                TextButton(onClick = viewModel::acceptSuggestedFallback) {
+                TextButton(onClick = { viewModel.resolveFallback(accept = true) }) {
                     Text("Send via ${protocolShortName(d.candidateAddress.protocol)}")
                 }
             },
-            dismissButton = { TextButton(onClick = viewModel::dismissSuggestedFallback) { Text("Keep waiting") } },
+            dismissButton = {
+                TextButton(onClick = { viewModel.resolveFallback(accept = false) }) { Text("Keep waiting") }
+            },
         )
     }
 }

@@ -258,76 +258,22 @@ private fun PillComposerRow(
     val canSend = text.isNotBlank() || hasAttachment
 
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(PILL_RADIUS_DP.dp),
-            tonalElevation = 2.dp,
+        PillInputSurface(
+            text = text,
+            isRecording = isRecording,
+            canSend = canSend,
+            onToggleEmoji = callbacks.onToggleEmoji,
+            onTextChange = callbacks.onTextChange,
+            onOpenAttach = callbacks.onOpenAttach,
+            onLaunchCamera = launchCamera,
             modifier = Modifier.weight(1f),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-            ) {
-                IconButton(onClick = callbacks.onToggleEmoji) {
-                    Icon(Icons.Outlined.Mood, contentDescription = "Emoji")
-                }
-                Box(modifier = Modifier.weight(1f).padding(vertical = BirSpacing.Small)) {
-                    if (text.isEmpty()) {
-                        Text(
-                            if (isRecording) "Recording voice note..." else "Message",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    BasicTextField(
-                        value = text,
-                        onValueChange = callbacks.onTextChange,
-                        maxLines = 4,
-                        textStyle =
-                            MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurface,
-                            ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                IconButton(onClick = callbacks.onOpenAttach) {
-                    Icon(Icons.Outlined.AttachFile, contentDescription = "Attach")
-                }
-                if (!canSend && !isRecording) {
-                    IconButton(onClick = launchCamera) {
-                        Icon(Icons.Outlined.CameraAlt, contentDescription = "Camera")
-                    }
-                }
-            }
-        }
+        )
         Spacer(modifier = Modifier.width(BirSpacing.XSmall))
-        Surface(
-            color = if (isRecording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-            shape = CircleShape,
+        ComposerActionFab(
+            isRecording = isRecording,
+            canSend = canSend,
             onClick = { if (canSend && !isRecording) callbacks.onSubmit() else toggleVoice() },
-            modifier = Modifier.size(BirSpacing.MinTouchTarget),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector =
-                        when {
-                            isRecording -> Icons.Outlined.Stop
-                            canSend -> Icons.AutoMirrored.Outlined.Send
-                            else -> Icons.Outlined.Mic
-                        },
-                    contentDescription =
-                        when {
-                            isRecording -> "Stop recording"
-                            canSend -> "Send"
-                            else -> "Record voice note"
-                        },
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                )
-            }
-        }
+        )
     }
 
     if (showAttachSheet) {
@@ -357,6 +303,96 @@ private fun PillComposerRow(
     }
 }
 
+@Composable
+private fun PillInputSurface(
+    text: String,
+    isRecording: Boolean,
+    canSend: Boolean,
+    onToggleEmoji: () -> Unit,
+    onTextChange: (String) -> Unit,
+    onOpenAttach: () -> Unit,
+    onLaunchCamera: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(PILL_RADIUS_DP.dp),
+        tonalElevation = 2.dp,
+        modifier = modifier,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+        ) {
+            IconButton(onClick = onToggleEmoji) {
+                Icon(Icons.Outlined.Mood, contentDescription = "Emoji")
+            }
+            Box(modifier = Modifier.weight(1f).padding(vertical = BirSpacing.Small)) {
+                if (text.isEmpty()) {
+                    Text(
+                        if (isRecording) "Recording voice note..." else "Message",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                BasicTextField(
+                    value = text,
+                    onValueChange = onTextChange,
+                    maxLines = 4,
+                    textStyle =
+                        MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            IconButton(onClick = onOpenAttach) {
+                Icon(Icons.Outlined.AttachFile, contentDescription = "Attach")
+            }
+            if (!canSend && !isRecording) {
+                IconButton(onClick = onLaunchCamera) {
+                    Icon(Icons.Outlined.CameraAlt, contentDescription = "Camera")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComposerActionFab(
+    isRecording: Boolean,
+    canSend: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        color = if (isRecording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        shape = CircleShape,
+        onClick = onClick,
+        modifier = Modifier.size(BirSpacing.MinTouchTarget),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector =
+                    when {
+                        isRecording -> Icons.Outlined.Stop
+                        canSend -> Icons.AutoMirrored.Outlined.Send
+                        else -> Icons.Outlined.Mic
+                    },
+                contentDescription =
+                    when {
+                        isRecording -> "Stop recording"
+                        canSend -> "Send"
+                        else -> "Record voice note"
+                    },
+                tint = MaterialTheme.colorScheme.onPrimary,
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun AttachmentBottomSheet(
@@ -377,11 +413,11 @@ private fun AttachmentBottomSheet(
             horizontalArrangement = Arrangement.spacedBy(BirSpacing.XLarge, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(BirSpacing.Large),
         ) {
-            AttachActionTile(Icons.Outlined.InsertDriveFile, "Document", Color(0xFF7F66FF), onPickFile)
-            AttachActionTile(Icons.Outlined.CameraAlt, "Camera", Color(0xFFFF2E74), onCamera)
-            AttachActionTile(Icons.Outlined.Mic, "Voice", Color(0xFFEE7B30), onVoice)
-            AttachActionTile(Icons.Outlined.Schedule, "Schedule", Color(0xFF00A884), onSchedule)
-            AttachActionTile(Icons.Outlined.Build, "Tools", Color(0xFF2B6CB0), onTools)
+            AttachActionTile(Icons.Outlined.InsertDriveFile, "Document", Color(COLOR_DOC_ARGB), onPickFile)
+            AttachActionTile(Icons.Outlined.CameraAlt, "Camera", Color(COLOR_CAM_ARGB), onCamera)
+            AttachActionTile(Icons.Outlined.Mic, "Voice", Color(COLOR_VOICE_ARGB), onVoice)
+            AttachActionTile(Icons.Outlined.Schedule, "Schedule", Color(COLOR_SCHED_ARGB), onSchedule)
+            AttachActionTile(Icons.Outlined.Build, "Tools", Color(COLOR_TOOLS_ARGB), onTools)
         }
     }
 }
@@ -604,4 +640,9 @@ private const val UCS2_SINGLE = 70
 private const val PILL_RADIUS_DP = 24
 private const val SCHEDULE_ONE_HOUR_MIN = 60L
 private const val MAX_EXT_LEN = 8
+private const val COLOR_DOC_ARGB = 0xFF7F66FF
+private const val COLOR_CAM_ARGB = 0xFFFF2E74
+private const val COLOR_VOICE_ARGB = 0xFFEE7B30
+private const val COLOR_SCHED_ARGB = 0xFF00A884
+private const val COLOR_TOOLS_ARGB = 0xFF2B6CB0
 private val QUICK_EMOJIS = listOf("😀", "😂", "❤️", "👍", "🙏", "🔥", "🎉", "😢", "😮", "🤝")

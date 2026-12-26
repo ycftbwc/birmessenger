@@ -416,52 +416,28 @@ fun InboxScreen(
             }
 
             if (visibleEntries.isEmpty() && (showingArchived || state.archivedCount == 0)) {
+                val hasActiveFilter =
+                    state.filter.query.isNotBlank() ||
+                        state.filter.protocol != null ||
+                        state.filter.unreadOnly ||
+                        state.filter.groupsOnly
                 InboxWelcomeEmpty(
                     isArchivedView = showingArchived,
-                    hasActiveFilter = state.filter.query.isNotBlank() || state.filter.protocol != null ||
-                        state.filter.unreadOnly || state.filter.groupsOnly,
+                    hasActiveFilter = hasActiveFilter,
                     onClearFilters = viewModel::clearFilters,
                     onAddAccount = onAddAccount,
                     onLoadDemoSandbox = onLoadDemoSandbox,
                 )
             } else {
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    if (!showingArchived && state.archivedCount > 0) {
-                        item(key = "archived-row") {
-                            ArchivedSummaryRow(
-                                count = state.archivedCount,
-                                onClick = { showingArchived = true },
-                            )
-                            HorizontalDivider()
-                        }
-                    }
-                    items(visibleEntries, key = { it.stableKey }) { entry ->
-                        val draft =
-                            entry
-                                .conversationIds()
-                                .firstNotNullOfOrNull { id -> state.drafts[id.value] }
-                        InboxRow(
-                            entry = entry,
-                            draftText = draft,
-                            onClick = { openEntry(entry) },
-                            onLongClick = { actionTarget = entry },
-                        )
-                        HorizontalDivider(modifier = Modifier.padding(start = DIVIDER_INSET_DP.dp))
-                    }
-                    if (!showingArchived && state.ftsHits.isNotEmpty()) {
-                        item(key = "fts-header") {
-                            Text(
-                                text = "Message matches (${state.ftsHits.size})",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(BirSpacing.Large),
-                            )
-                        }
-                        items(state.ftsHits, key = { "fts-${it.id.value}" }) { msg ->
-                            SearchHitRow(msg = msg, onClick = { onOpenConversation(msg.conversationId) })
-                        }
-                    }
-                }
+                InboxListContent(
+                    visibleEntries = visibleEntries,
+                    showingArchived = showingArchived,
+                    state = state,
+                    onOpenArchived = { showingArchived = true },
+                    onOpenEntry = openEntry,
+                    onLongClickEntry = { actionTarget = it },
+                    onOpenConversation = onOpenConversation,
+                )
             }
         }
     }
@@ -524,6 +500,52 @@ fun InboxScreen(
                 linkingConversation = null
             },
         )
+    }
+}
+
+@Composable
+private fun InboxListContent(
+    visibleEntries: List<InboxEntry>,
+    showingArchived: Boolean,
+    state: InboxUiState,
+    onOpenArchived: () -> Unit,
+    onOpenEntry: (InboxEntry) -> Unit,
+    onLongClickEntry: (InboxEntry) -> Unit,
+    onOpenConversation: (ConversationId) -> Unit,
+) {
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        if (!showingArchived && state.archivedCount > 0) {
+            item(key = "archived-row") {
+                ArchivedSummaryRow(count = state.archivedCount, onClick = onOpenArchived)
+                HorizontalDivider()
+            }
+        }
+        items(visibleEntries, key = { it.stableKey }) { entry ->
+            val draft =
+                entry
+                    .conversationIds()
+                    .firstNotNullOfOrNull { id -> state.drafts[id.value] }
+            InboxRow(
+                entry = entry,
+                draftText = draft,
+                onClick = { onOpenEntry(entry) },
+                onLongClick = { onLongClickEntry(entry) },
+            )
+            HorizontalDivider(modifier = Modifier.padding(start = DIVIDER_INSET_DP.dp))
+        }
+        if (!showingArchived && state.ftsHits.isNotEmpty()) {
+            item(key = "fts-header") {
+                Text(
+                    text = "Message matches (${state.ftsHits.size})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(BirSpacing.Large),
+                )
+            }
+            items(state.ftsHits, key = { "fts-${it.id.value}" }) { msg ->
+                SearchHitRow(msg = msg, onClick = { onOpenConversation(msg.conversationId) })
+            }
+        }
     }
 }
 

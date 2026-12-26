@@ -6,7 +6,6 @@ import com.birmessenger.core.database.AccountRepository
 import com.birmessenger.core.database.ChatPreferencesStore
 import com.birmessenger.core.database.ConversationRepository
 import com.birmessenger.core.database.OutboxDao
-import com.birmessenger.core.database.PendingOutboxEntity
 import com.birmessenger.core.database.PeopleRepository
 import com.birmessenger.core.domain.ProtocolPriorityEngine
 import com.birmessenger.core.domain.SendTargetDecision
@@ -14,28 +13,20 @@ import com.birmessenger.core.model.Account
 import com.birmessenger.core.model.AccountId
 import com.birmessenger.core.model.AddressId
 import com.birmessenger.core.model.Attachment
-import com.birmessenger.core.model.AttachmentId
-import com.birmessenger.core.model.AttachmentKind
 import com.birmessenger.core.model.Conversation
 import com.birmessenger.core.model.ConversationId
-import com.birmessenger.core.model.ConversationKind
 import com.birmessenger.core.model.Group
 import com.birmessenger.core.model.IdentityId
 import com.birmessenger.core.model.Message
 import com.birmessenger.core.model.MessageId
-import com.birmessenger.core.model.MessageStatus
 import com.birmessenger.core.model.Person
 import com.birmessenger.core.model.PersonAddress
 import com.birmessenger.core.model.PersonId
 import com.birmessenger.core.model.ProtocolType
 import com.birmessenger.core.model.Reaction
-import com.birmessenger.core.model.SecurityLevel
 import com.birmessenger.core.protocol.ActionResult
 import com.birmessenger.core.protocol.ProtocolAction
-import com.birmessenger.core.protocol.SendRequest
-import com.birmessenger.core.protocol.SendResult
 import com.birmessenger.core.service.ConnectionCoordinator
-import com.birmessenger.core.service.OutboxPayload
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -45,10 +36,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.io.File
-import java.util.UUID
 
 sealed interface ConversationTarget {
     data class UnifiedPerson(
@@ -114,10 +102,16 @@ class ConversationViewModel(
     private val peopleRepository: PeopleRepository,
     private val accountRepository: AccountRepository,
     private val connectionCoordinator: ConnectionCoordinator,
-    private val outboxDao: OutboxDao,
+    outboxDao: OutboxDao,
     private val chatPreferencesStore: ChatPreferencesStore,
 ) : ViewModel() {
-    private val json = Json { ignoreUnknownKeys = true }
+    private val dispatcher =
+        ConversationDispatcher(
+            conversationRepository = conversationRepository,
+            connectionCoordinator = connectionCoordinator,
+            outboxDao = outboxDao,
+            json = Json { ignoreUnknownKeys = true },
+        )
     private val target = MutableStateFlow<ConversationTarget?>(null)
     private val threadFilter = MutableStateFlow<ConversationId?>(null)
     private val overrideAddressId = MutableStateFlow<AddressId?>(null)
@@ -154,17 +148,13 @@ class ConversationViewModel(
                 )
             }.combine(prefsFlow()) { base, pf ->
                 val convKey = base.activeConversation?.id?.value
-                val theme = (convKey?.let { pf.perChatThemes[it] } ?: pf.defaultTheme)
-                val timer = convKey?.let { pf.timers[it] } ?: 0L
-                val draft = convKey?.let { pf.drafts[it] }.orEmpty()
-                val archived = convKey != null && convKey in pf.archivedIds
                 base.copy(
                     starredIds = pf.starredIds,
-                    activeThemeId = theme,
-                    disappearingTimerSec = timer,
-                    draftText = draft,
+                    activeThemeId = convKey?.let { pf.perChatThemes[it] } ?: pf.defaultTheme,
+                    disappearingTimerSec = convKey?.let { pf.timers[it] } ?: 0L,
+                    draftText = convKey?.let { pf.drafts[it] }.orEmpty(),
                     inChatQuery = pf.query,
-                    isArchived = archived,
+                    isArchived = convKey != null && convKey in pf.archivedIds,
                 )
             }.stateIn(
                 scope = viewModelScope,
@@ -217,12 +207,11 @@ class ConversationViewModel(
             } else {
                 timeline.map { it.message }.filter { it.conversationId == filter }
             }
-        val activeConv = threads.firstOrNull { it.id == filter } ?: threads.firstOrNull()
         ConversationUiState(
             title = person?.displayName ?: "Contact",
             person = person,
             threads = threads,
-            activeConversation = activeConv,
+            activeConversation = threads.firstOrNull { it.id == filter } ?: threads.firstOrNull(),
             selectedThreadFilter = filter,
             messages = filtered,
             addresses = addrs,
@@ -294,14 +283,12 @@ class ConversationViewModel(
         chatPreferencesStore.setDraft(convId, text)
     }
 
-    fun startReply(message: Message) {
-        replyTo.value = message
-        editingMessage.value = null
-    }
-
-    fun startEdit(message: Message) {
-        editingMessage.value = message
-        replyTo.value = null
+    fun beginReplyOrEdit(
+        message: Message,
+        isEdit: Boolean,
+    ) {
+        replyTo.value = if (isEdit) null else message
+        editingMessage.value = if (isEdit) message else null
     }
 
     fun clearComposerContext() {
@@ -333,11 +320,15 @@ class ConversationViewModel(
         statusNotice.value = if (seconds <= 0L) "Disappearing messages off" else "Disappearing timer updated"
     }
 
-    fun toggleArchiveConversation() {
+    fun toggleConversationFlag(archive: Boolean) {
         val conv = uiState.value.activeConversation ?: return
-        val next = conv.id.value !in chatPreferencesStore.archivedConversationIds.value
-        chatPreferencesStore.setArchived(conv.id, next)
-        statusNotice.value = if (next) "Chat archived" else "Chat unarchived"
+        if (archive) {
+            val next = conv.id.value !in chatPreferencesStore.archivedConversationIds.value
+            chatPreferencesStore.setArchived(conv.id, next)
+            statusNotice.value = if (next) "Chat archived" else "Chat unarchived"
+        } else {
+            viewModelScope.launch { conversationRepository.setPinned(conv.id, !conv.pinned) }
+        }
     }
 
     fun deleteConversation(onDeleted: () -> Unit) {
@@ -354,34 +345,13 @@ class ConversationViewModel(
         message: Message,
         targetConv: Conversation,
     ) {
+        val text = message.bodyText.ifBlank { return }
         viewModelScope.launch {
-            val forwardedBody = message.bodyText.ifBlank { return@launch }
-            val session = connectionCoordinator.activeSession(targetConv.accountId)
-            val msg =
-                conversationRepository.recordOutgoingMessage(
-                    conversationId = targetConv.id,
-                    senderAddress = "me",
-                    senderDisplayName = "You",
-                    bodyText = forwardedBody,
-                    securityLevel = targetConv.encryptionLevel,
-                    status = if (session != null) MessageStatus.SENDING else MessageStatus.SENT,
-                ) ?: return@launch
-            if (session != null) {
-                val res =
-                    session.sendMessage(
-                        SendRequest(
-                            localMessageId = msg.id,
-                            conversationId = targetConv.id,
-                            nativeTarget = targetConv.nativeConversationId,
-                            bodyText = forwardedBody,
-                            minimumSecurityLevel = targetConv.encryptionLevel,
-                        ),
-                    )
-                handleSendResult(msg.id, res, "Forwarded to ${targetConv.title}")
-            } else {
-                conversationRepository.updateMessageStatus(msg.id, MessageStatus.DELIVERED)
-                statusNotice.value = "Forwarded to ${targetConv.title}"
-            }
+            dispatcher.sendToConversation(
+                conv = targetConv,
+                params = OutgoingDispatchParams(bodyText = text, notice = "Forwarded to ${targetConv.title}"),
+                onNotice = { statusNotice.value = it },
+            )
         }
     }
 
@@ -409,11 +379,6 @@ class ConversationViewModel(
                 .activeSession(message.accountId)
                 ?.performAction(ProtocolAction.Retract(conv.nativeConversationId, message.nativeMessageId))
         }
-    }
-
-    fun togglePinned() {
-        val conv = uiState.value.activeConversation ?: return
-        viewModelScope.launch { conversationRepository.setPinned(conv.id, !conv.pinned) }
     }
 
     fun setMuteDurationMs(durationMs: Long?) {
@@ -476,34 +441,7 @@ class ConversationViewModel(
         val conv = uiState.value.activeConversation ?: return
         if (bodyText.isBlank()) return
         viewModelScope.launch {
-            val msg =
-                conversationRepository.recordOutgoingMessage(
-                    conversationId = conv.id,
-                    senderAddress = "me",
-                    senderDisplayName = "You",
-                    bodyText = bodyText,
-                    securityLevel = conv.encryptionLevel,
-                    status = MessageStatus.SENDING,
-                ) ?: return@launch
-            val payload =
-                OutboxPayload(
-                    nativeTarget = conv.nativeConversationId,
-                    bodyText = bodyText,
-                    minimumSecurityLevel = conv.encryptionLevel.name,
-                    extras = extras,
-                )
-            outboxDao.enqueue(
-                PendingOutboxEntity(
-                    id = UUID.randomUUID().toString(),
-                    accountId = conv.accountId.value,
-                    conversationId = conv.id.value,
-                    localMessageId = msg.id.value,
-                    payloadJson = json.encodeToString(payload),
-                    attemptCount = 0,
-                    nextAttemptAtMs = System.currentTimeMillis() + delayMinutes * MS_PER_MINUTE,
-                    lastError = null,
-                ),
-            )
+            dispatcher.scheduleOutgoing(conv, bodyText, delayMinutes, extras)
             statusNotice.value = "Scheduled for +${delayMinutes}m"
         }
     }
@@ -531,40 +469,57 @@ class ConversationViewModel(
 
         if (state.person == null) {
             val conv = state.activeConversation ?: return
-            dispatchSingleConversation(conv, text, replyMsg, attach, extras)
+            val params = OutgoingDispatchParams(text, replyMsg, attach, extras)
+            viewModelScope.launch { dispatcher.sendToConversation(conv, params) { statusNotice.value = it } }
             return
         }
-        resolveAndSendUnified(state, text, replyMsg, attach, extras)
+        resolveAndSendUnified(state, OutgoingDispatchParams(text, replyMsg, attach, extras))
     }
 
-    fun confirmDowngrade() {
+    fun resolveDowngrade(confirm: Boolean) {
         val prompt = downgradePrompt.value ?: return
         downgradePrompt.value = null
-        dispatchToAddress(
-            bodyText = prompt.bodyText,
-            address = prompt.decision.candidateAddress,
-            securityLevel = prompt.decision.candidateSecurity,
-            notice = "User confirmed downgrade to ${prompt.decision.candidateSecurity.label}",
-        )
+        if (!confirm) return
+        val t = target.value as? ConversationTarget.UnifiedPerson ?: return
+        val state = uiState.value
+        val params =
+            OutgoingDispatchParams(
+                bodyText = prompt.bodyText,
+                notice = "User confirmed downgrade to ${prompt.decision.candidateSecurity.label}",
+            )
+        viewModelScope.launch {
+            dispatcher.sendToAddress(
+                t,
+                state.threads,
+                state.title,
+                prompt.decision.candidateAddress,
+                prompt.decision.candidateSecurity,
+                params,
+            ) { statusNotice.value = it }
+        }
     }
 
-    fun dismissDowngrade() {
-        downgradePrompt.value = null
-    }
-
-    fun acceptSuggestedFallback() {
+    fun resolveFallback(accept: Boolean) {
         val prompt = fallbackPrompt.value ?: return
         fallbackPrompt.value = null
-        dispatchToAddress(
-            bodyText = prompt.bodyText,
-            address = prompt.decision.candidateAddress,
-            securityLevel = prompt.decision.candidateSecurity,
-            notice = "Sent via ${prompt.decision.candidateAddress.protocol.displayName}",
-        )
-    }
-
-    fun dismissSuggestedFallback() {
-        fallbackPrompt.value = null
+        if (!accept) return
+        val t = target.value as? ConversationTarget.UnifiedPerson ?: return
+        val state = uiState.value
+        val params =
+            OutgoingDispatchParams(
+                bodyText = prompt.bodyText,
+                notice = "Sent via ${prompt.decision.candidateAddress.protocol.displayName}",
+            )
+        viewModelScope.launch {
+            dispatcher.sendToAddress(
+                t,
+                state.threads,
+                state.title,
+                prompt.decision.candidateAddress,
+                prompt.decision.candidateSecurity,
+                params,
+            ) { statusNotice.value = it }
+        }
     }
 
     private fun submitEdit(
@@ -581,59 +536,12 @@ class ConversationViewModel(
         }
     }
 
-    private fun dispatchSingleConversation(
-        conv: Conversation,
-        text: String,
-        replyMsg: Message?,
-        attach: PendingAttachment?,
-        extras: Map<String, String>,
-    ) {
-        viewModelScope.launch {
-            val displayBody = text.ifBlank { attach?.fileName.orEmpty() }
-            val liveSession = connectionCoordinator.activeSession(conv.accountId)
-            val msg =
-                conversationRepository.recordOutgoingMessage(
-                    conversationId = conv.id,
-                    senderAddress = "me",
-                    senderDisplayName = "You",
-                    bodyText = displayBody,
-                    securityLevel = conv.encryptionLevel,
-                    status = if (liveSession != null) MessageStatus.SENDING else MessageStatus.SENT,
-                    replyToMessageId = replyMsg?.id,
-                ) ?: return@launch
-            persistAttachmentIfAny(msg.id, attach)
-            if (liveSession != null) {
-                val res =
-                    liveSession.sendMessage(
-                        SendRequest(
-                            localMessageId = msg.id,
-                            conversationId = conv.id,
-                            nativeTarget = conv.nativeConversationId,
-                            bodyText = text,
-                            replyToNativeId = replyMsg?.nativeMessageId,
-                            minimumSecurityLevel = conv.encryptionLevel,
-                            extras = extras,
-                            attachmentLocalPath = attach?.localPath,
-                            attachmentMimeType = attach?.mimeType,
-                            attachmentFileName = attach?.fileName,
-                            attachmentDurationMs = attach?.durationMs,
-                        ),
-                    )
-                handleSendResult(msg.id, res, null)
-            } else {
-                conversationRepository.updateMessageStatus(msg.id, MessageStatus.DELIVERED)
-            }
-        }
-    }
-
     private fun resolveAndSendUnified(
         state: ConversationUiState,
-        text: String,
-        replyMsg: Message?,
-        attach: PendingAttachment?,
-        extras: Map<String, String>,
+        params: OutgoingDispatchParams,
     ) {
         val person = state.person ?: return
+        val t = target.value as? ConversationTarget.UnifiedPerson ?: return
         val accountStates = latestAccounts.mapValues { it.value.state }
         val securityByAddress =
             state.addresses.associate { addr ->
@@ -661,136 +569,22 @@ class ConversationViewModel(
                     } else {
                         null
                     }
-                dispatchToAddress(text, decision.address, decision.securityLevel, notice, replyMsg, attach, extras)
+                viewModelScope.launch {
+                    dispatcher.sendToAddress(
+                        t,
+                        state.threads,
+                        state.title,
+                        decision.address,
+                        decision.securityLevel,
+                        params.copy(notice = notice),
+                    ) { statusNotice.value = it }
+                }
             }
-            is SendTargetDecision.ConfirmDowngrade -> downgradePrompt.value = PendingDowngradePrompt(text, decision)
-            is SendTargetDecision.SuggestFallback -> fallbackPrompt.value = PendingFallbackPrompt(text, decision)
+            is SendTargetDecision.ConfirmDowngrade ->
+                downgradePrompt.value = PendingDowngradePrompt(params.bodyText, decision)
+            is SendTargetDecision.SuggestFallback ->
+                fallbackPrompt.value = PendingFallbackPrompt(params.bodyText, decision)
             is SendTargetDecision.Unavailable -> statusNotice.value = decision.reason
-        }
-    }
-
-    private fun dispatchToAddress(
-        bodyText: String,
-        address: PersonAddress,
-        securityLevel: SecurityLevel,
-        notice: String?,
-        replyMsg: Message? = null,
-        attach: PendingAttachment? = null,
-        extras: Map<String, String> = emptyMap(),
-    ) {
-        val t = target.value as? ConversationTarget.UnifiedPerson ?: return
-        viewModelScope.launch {
-            val convId = ensureConversationForAddress(t, address, securityLevel)
-            val liveSession = connectionCoordinator.activeSession(address.accountId)
-            val msg =
-                conversationRepository.recordOutgoingMessage(
-                    conversationId = convId,
-                    senderAddress = "me",
-                    senderDisplayName = "You",
-                    bodyText = bodyText.ifBlank { attach?.fileName.orEmpty() },
-                    securityLevel = securityLevel,
-                    status = if (liveSession != null) MessageStatus.SENDING else MessageStatus.SENT,
-                    replyToMessageId = replyMsg?.id,
-                ) ?: return@launch
-            persistAttachmentIfAny(msg.id, attach)
-            if (liveSession != null) {
-                val res =
-                    liveSession.sendMessage(
-                        SendRequest(
-                            localMessageId = msg.id,
-                            conversationId = convId,
-                            nativeTarget = address.nativeAddress,
-                            bodyText = bodyText,
-                            replyToNativeId = replyMsg?.nativeMessageId,
-                            minimumSecurityLevel = securityLevel,
-                            extras = extras,
-                            attachmentLocalPath = attach?.localPath,
-                            attachmentMimeType = attach?.mimeType,
-                            attachmentFileName = attach?.fileName,
-                            attachmentDurationMs = attach?.durationMs,
-                        ),
-                    )
-                handleSendResult(msg.id, res, notice)
-            } else {
-                conversationRepository.updateMessageStatus(msg.id, MessageStatus.DELIVERED)
-                statusNotice.value = notice
-            }
-        }
-    }
-
-    private suspend fun ensureConversationForAddress(
-        target: ConversationTarget.UnifiedPerson,
-        address: PersonAddress,
-        securityLevel: SecurityLevel,
-    ): ConversationId {
-        val existing =
-            uiState.value.threads.firstOrNull {
-                it.accountId == address.accountId && it.nativeConversationId == address.nativeAddress
-            }
-        if (existing != null) return existing.id
-        val created =
-            Conversation(
-                id = ConversationId("conv-${address.id.value}"),
-                identityId = target.identityId,
-                accountId = address.accountId,
-                protocol = address.protocol,
-                nativeConversationId = address.nativeAddress,
-                kind = ConversationKind.DIRECT,
-                linkedPersonId = target.personId,
-                title = uiState.value.title,
-                encryptionLevel = securityLevel,
-            )
-        conversationRepository.upsertConversation(created)
-        return created.id
-    }
-
-    private suspend fun persistAttachmentIfAny(
-        messageId: MessageId,
-        attach: PendingAttachment?,
-    ) {
-        if (attach == null) return
-        val kind =
-            when {
-                attach.mimeType.startsWith("image/") -> AttachmentKind.IMAGE
-                attach.mimeType.startsWith("video/") -> AttachmentKind.VIDEO
-                attach.mimeType.startsWith("audio/") && attach.durationMs != null -> AttachmentKind.VOICE
-                attach.mimeType.startsWith("audio/") -> AttachmentKind.AUDIO
-                else -> AttachmentKind.FILE
-            }
-        val size = runCatching { File(attach.localPath).length() }.getOrDefault(0L)
-        conversationRepository.saveAttachment(
-            Attachment(
-                id = AttachmentId(UUID.randomUUID().toString()),
-                messageId = messageId,
-                kind = kind,
-                localUri = attach.localPath,
-                mimeType = attach.mimeType,
-                fileName = attach.fileName,
-                sizeBytes = size,
-                durationMs = attach.durationMs,
-            ),
-        )
-    }
-
-    private suspend fun handleSendResult(
-        messageId: MessageId,
-        result: SendResult,
-        notice: String?,
-    ) {
-        when (result) {
-            is SendResult.Sent -> {
-                conversationRepository.updateMessageStatus(messageId, MessageStatus.SENT)
-                statusNotice.value = notice
-            }
-            is SendResult.Failed -> {
-                conversationRepository.updateMessageStatus(messageId, MessageStatus.FAILED, result.code)
-                statusNotice.value =
-                    if (result.encryptionUnavailable) {
-                        "Blocked downgrade: ${result.message}"
-                    } else {
-                        "Send failed: ${result.message}"
-                    }
-            }
         }
     }
 
@@ -831,6 +625,5 @@ class ConversationViewModel(
 
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L
-        private const val MS_PER_MINUTE = 60_000L
     }
 }

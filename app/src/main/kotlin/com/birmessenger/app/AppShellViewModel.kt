@@ -68,6 +68,11 @@ data class AppShellUiState(
     val totalUnreadCount: Int = 0,
 )
 
+data class AppShellPrefs(
+    val appLockPreferences: AppLockPreferences,
+    val chatPreferencesStore: ChatPreferencesStore,
+)
+
 class AppShellViewModel(
     private val identityRepository: IdentityRepository,
     private val accountRepository: AccountRepository,
@@ -77,9 +82,10 @@ class AppShellViewModel(
     private val backupManager: BackupManager,
     private val coordinator: ConnectionCoordinator,
     private val unifiedPushController: UnifiedPushController,
-    private val appLockPreferences: AppLockPreferences,
-    private val chatPreferencesStore: ChatPreferencesStore,
+    private val prefs: AppShellPrefs,
 ) : ViewModel() {
+    private val appLockPreferences: AppLockPreferences = prefs.appLockPreferences
+    private val chatPreferencesStore: ChatPreferencesStore = prefs.chatPreferencesStore
     private val selectedTab = MutableStateFlow(ShellTab.INBOX)
     private val selectedIdentityId = MutableStateFlow<IdentityId?>(null)
     private val pushRefresh = MutableStateFlow(0)

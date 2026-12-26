@@ -350,7 +350,10 @@ private fun SettingsGroupCard(
         }
         Card(
             shape = RoundedCornerShape(GROUP_CARD_RADIUS_DP.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(0.45f)),
+            colors =
+                CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(CARD_ALPHA),
+                ),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) { content() }
@@ -654,3 +657,4 @@ internal fun StarredMessagesScreen(
 
 private const val GROUP_CARD_RADIUS_DP = 16
 private const val MIN_PIN_LEN = 4
+private const val CARD_ALPHA = 0.45f

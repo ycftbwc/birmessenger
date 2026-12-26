@@ -68,6 +68,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+internal data class MessageBubbleStyle(
+    val chatTheme: ChatThemePreset,
+    val darkTheme: Boolean,
+    val isStarred: Boolean,
+)
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun MessageBubble(
@@ -75,15 +81,18 @@ internal fun MessageBubble(
     quotedMessage: Message?,
     reactions: List<Reaction>,
     attachments: List<Attachment>,
-    isStarred: Boolean,
-    chatTheme: ChatThemePreset,
-    darkTheme: Boolean,
+    style: MessageBubbleStyle,
     onClick: () -> Unit,
     onSwipeReply: () -> Unit,
 ) {
     val isOutgoing = message.direction == MessageDirection.OUTGOING
     val alignment = if (isOutgoing) Alignment.End else Alignment.Start
-    val container = if (isOutgoing) chatTheme.outgoingBubble(darkTheme) else chatTheme.incomingBubble(darkTheme)
+    val container =
+        if (isOutgoing) {
+            style.chatTheme.outgoingBubble(style.darkTheme)
+        } else {
+            style.chatTheme.incomingBubble(style.darkTheme)
+        }
     val bubbleShape =
         if (isOutgoing) {
             RoundedCornerShape(topStart = 16.dp, topEnd = 4.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
@@ -154,7 +163,7 @@ internal fun MessageBubble(
                 } else if (message.bodyText.isNotBlank()) {
                     Text(text = message.bodyText, style = MaterialTheme.typography.bodyMedium)
                 }
-                MessageMetaRow(message = message, isOutgoing = isOutgoing, isStarred = isStarred)
+                MessageMetaRow(message = message, isOutgoing = isOutgoing, isStarred = style.isStarred)
             }
         }
         if (reactions.isNotEmpty()) {

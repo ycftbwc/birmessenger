@@ -25,6 +25,7 @@ import org.koin.dsl.module
 
 val appModule =
     module {
+        single { AppShellPrefs(get(), get()) }
         viewModelOf(::AppShellViewModel)
     }
 
