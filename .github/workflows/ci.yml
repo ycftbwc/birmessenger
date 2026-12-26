@@ -69,13 +69,21 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           if [ -n "$SIGNING_KEYSTORE_BASE64" ] && [ -n "$SIGNING_KEYSTORE_PASSWORD" ] && [ -n "$SIGNING_KEY_ALIAS" ] && [ -n "$SIGNING_KEY_PASSWORD" ]; then
+            CLEAN_STORE_PASS="$(printf '%s' "$SIGNING_KEYSTORE_PASSWORD" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+            CLEAN_KEY_ALIAS="$(printf '%s' "$SIGNING_KEY_ALIAS" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+            CLEAN_KEY_PASS="$(printf '%s' "$SIGNING_KEY_PASSWORD" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
             printf '%s' "$SIGNING_KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > "$RUNNER_TEMP/release.jks"
-            keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$SIGNING_KEYSTORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" >/dev/null
+            test -s "$RUNNER_TEMP/release.jks" || { echo "ERROR: Decoded release.jks is empty." >&2; exit 1; }
+            if ! keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$CLEAN_STORE_PASS" -alias "$CLEAN_KEY_ALIAS" >/dev/null 2>&1; then
+              echo "ERROR: Keystore verification failed. Keytool diagnostic:" >&2
+              keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$CLEAN_STORE_PASS" -alias "$CLEAN_KEY_ALIAS" 2>&1 || true
+              exit 1
+            fi
             {
               printf 'KEYSTORE_FILE=%s\n' "$RUNNER_TEMP/release.jks"
-              printf 'KEYSTORE_PASSWORD=%s\n' "$SIGNING_KEYSTORE_PASSWORD"
-              printf 'KEY_ALIAS=%s\n' "$SIGNING_KEY_ALIAS"
-              printf 'KEY_PASSWORD=%s\n' "$SIGNING_KEY_PASSWORD"
+              printf 'KEYSTORE_PASSWORD=%s\n' "$CLEAN_STORE_PASS"
+              printf 'KEY_ALIAS=%s\n' "$CLEAN_KEY_ALIAS"
+              printf 'KEY_PASSWORD=%s\n' "$CLEAN_KEY_PASS"
             } >> "$GITHUB_ENV"
             echo "Using repository release signing secrets (keystore verified)."
           else
