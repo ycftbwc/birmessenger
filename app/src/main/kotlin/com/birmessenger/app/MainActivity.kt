@@ -545,7 +545,6 @@ private fun ShellBody(
                     onLoadDemoSandbox = viewModel::loadDemoSandbox,
                     onAddAccount = { params.onPush(DetailRoute.AddAccount) },
                     onOpenPeople = { viewModel.selectTab(ShellTab.PEOPLE) },
-                    onOpenStarred = { params.onPush(DetailRoute.StarredMessages) },
                     searchQuery = params.searchQuery,
                     onClearSearch = params.onClearSearch,
                 )

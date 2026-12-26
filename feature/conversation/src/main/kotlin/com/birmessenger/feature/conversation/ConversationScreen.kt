@@ -73,8 +73,8 @@ import com.birmessenger.core.designsystem.protocolShortName
 import com.birmessenger.core.model.Message
 import com.birmessenger.core.model.PersonId
 import com.birmessenger.core.model.ProtocolType
-import kotlin.math.abs
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
@@ -203,10 +203,13 @@ fun ConversationScreen(
                 messageById = messageById,
                 state = state,
                 listState = listState,
-                chatTheme = chatTheme,
-                darkTheme = darkTheme,
-                onSelectMessage = { selectedMessage = it },
-                onSwipeReply = { msg -> viewModel.beginReplyOrEdit(msg, isEdit = false) },
+                config =
+                    MessageListConfig(
+                        chatTheme = chatTheme,
+                        darkTheme = darkTheme,
+                        onSelectMessage = { selectedMessage = it },
+                        onSwipeReply = { msg -> viewModel.beginReplyOrEdit(msg, isEdit = false) },
+                    ),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
             SendOverrideRow(state, viewModel::selectOverrideAddress)
@@ -370,22 +373,29 @@ private fun ConversationTopBar(
     }
 }
 
+private data class MessageListConfig(
+    val chatTheme: ChatThemePreset,
+    val darkTheme: Boolean,
+    val onSelectMessage: (Message) -> Unit,
+    val onSwipeReply: (Message) -> Unit,
+)
+
 @Composable
 private fun ConversationMessageList(
     visibleMessages: List<Message>,
     messageById: Map<com.birmessenger.core.model.MessageId, Message>,
     state: ConversationUiState,
     listState: androidx.compose.foundation.lazy.LazyListState,
-    chatTheme: ChatThemePreset,
-    darkTheme: Boolean,
-    onSelectMessage: (Message) -> Unit,
-    onSwipeReply: (Message) -> Unit,
+    config: MessageListConfig,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
     val showScrollToBottom by remember(listState, visibleMessages.size) {
         derivedStateOf {
-            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val last =
+                listState.layoutInfo.visibleItemsInfo
+                    .lastOrNull()
+                    ?.index ?: 0
             visibleMessages.isNotEmpty() && last < visibleMessages.lastIndex - 1
         }
     }
@@ -420,13 +430,13 @@ private fun ConversationMessageList(
                     attachments = state.attachments[message.id].orEmpty(),
                     style =
                         MessageBubbleStyle(
-                            chatTheme = chatTheme,
-                            darkTheme = darkTheme,
+                            chatTheme = config.chatTheme,
+                            darkTheme = config.darkTheme,
                             isStarred = message.id.value in state.starredIds,
                             groupPosition = groupPos,
                         ),
-                    onClick = { onSelectMessage(message) },
-                    onSwipeReply = { onSwipeReply(message) },
+                    onClick = { config.onSelectMessage(message) },
+                    onSwipeReply = { config.onSwipeReply(message) },
                 )
             }
         }

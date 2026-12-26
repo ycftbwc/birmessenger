@@ -284,11 +284,14 @@ private fun PillComposerRow(
             inputState = inputState,
             isRecording = isRecording,
             canSend = canSend,
-            onToggleEmoji = callbacks.onToggleEmoji,
-            onClearContext = callbacks.onClearContext,
-            onTextChange = callbacks.onTextChange,
-            onOpenAttach = callbacks.onOpenAttach,
-            onLaunchCamera = launchCamera,
+            callbacks =
+                PillInputCallbacks(
+                    onToggleEmoji = callbacks.onToggleEmoji,
+                    onClearContext = callbacks.onClearContext,
+                    onTextChange = callbacks.onTextChange,
+                    onOpenAttach = callbacks.onOpenAttach,
+                    onLaunchCamera = launchCamera,
+                ),
             modifier = Modifier.weight(1f),
         )
         Spacer(modifier = Modifier.width(BirSpacing.XSmall))
@@ -326,16 +329,20 @@ private fun PillComposerRow(
     }
 }
 
+private data class PillInputCallbacks(
+    val onToggleEmoji: () -> Unit,
+    val onClearContext: () -> Unit,
+    val onTextChange: (String) -> Unit,
+    val onOpenAttach: () -> Unit,
+    val onLaunchCamera: () -> Unit,
+)
+
 @Composable
 private fun PillInputSurface(
     inputState: ComposerInputState,
     isRecording: Boolean,
     canSend: Boolean,
-    onToggleEmoji: () -> Unit,
-    onClearContext: () -> Unit,
-    onTextChange: (String) -> Unit,
-    onOpenAttach: () -> Unit,
-    onLaunchCamera: () -> Unit,
+    callbacks: PillInputCallbacks,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -349,14 +356,14 @@ private fun PillInputSurface(
                 ComposerContextStrip(
                     label = preview,
                     isEditing = inputState.isEditing,
-                    onDismiss = onClearContext,
+                    onDismiss = callbacks.onClearContext,
                 )
             }
             Row(
                 verticalAlignment = Alignment.Bottom,
                 modifier = Modifier.padding(horizontal = BirSpacing.XSmall, vertical = BirSpacing.XSmall),
             ) {
-                IconButton(onClick = onToggleEmoji, modifier = Modifier.size(COMPOSER_BTN_DP.dp)) {
+                IconButton(onClick = callbacks.onToggleEmoji, modifier = Modifier.size(COMPOSER_BTN_DP.dp)) {
                     Icon(Icons.Outlined.Mood, contentDescription = "Emoji")
                 }
                 Box(modifier = Modifier.weight(1f).padding(vertical = BirSpacing.Small)) {
@@ -371,7 +378,7 @@ private fun PillInputSurface(
                     }
                     BasicTextField(
                         value = inputState.text,
-                        onValueChange = onTextChange,
+                        onValueChange = callbacks.onTextChange,
                         maxLines = 4,
                         textStyle =
                             MaterialTheme.typography.bodyMedium.copy(
@@ -381,11 +388,11 @@ private fun PillInputSurface(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                IconButton(onClick = onOpenAttach, modifier = Modifier.size(COMPOSER_BTN_DP.dp)) {
+                IconButton(onClick = callbacks.onOpenAttach, modifier = Modifier.size(COMPOSER_BTN_DP.dp)) {
                     Icon(Icons.Outlined.AttachFile, contentDescription = "Attach")
                 }
                 if (!canSend && !isRecording) {
-                    IconButton(onClick = onLaunchCamera, modifier = Modifier.size(COMPOSER_BTN_DP.dp)) {
+                    IconButton(onClick = callbacks.onLaunchCamera, modifier = Modifier.size(COMPOSER_BTN_DP.dp)) {
                         Icon(Icons.Outlined.CameraAlt, contentDescription = "Camera")
                     }
                 }

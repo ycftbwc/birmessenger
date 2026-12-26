@@ -343,7 +343,6 @@ fun InboxScreen(
     onLoadDemoSandbox: () -> Unit,
     onAddAccount: () -> Unit = {},
     onOpenPeople: () -> Unit = {},
-    onOpenStarred: () -> Unit = {},
     searchQuery: String = "",
     onClearSearch: () -> Unit = {},
     viewModel: InboxViewModel = koinViewModel(),
