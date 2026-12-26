@@ -74,10 +74,10 @@ import com.birmessenger.core.model.Message
 import com.birmessenger.core.model.PersonId
 import com.birmessenger.core.model.ProtocolType
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
+import kotlin.math.abs
 
 val conversationFeatureModule =
     module {
