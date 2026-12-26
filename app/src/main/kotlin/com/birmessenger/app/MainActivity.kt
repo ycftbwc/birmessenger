@@ -9,23 +9,38 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -36,13 +51,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -51,7 +64,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -61,9 +81,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.birmessenger.core.designsystem.BirLogoMark
 import com.birmessenger.core.designsystem.BirMessengerTheme
 import com.birmessenger.core.designsystem.BirSpacing
 import com.birmessenger.core.designsystem.IdentityAvatar
@@ -142,6 +164,8 @@ private fun BirMessengerShell(
     var showCreateDialog by remember { mutableStateOf(false) }
     var renamingIdentity by remember { mutableStateOf<Identity?>(null) }
     var backStack by remember { mutableStateOf<List<DetailRoute>>(emptyList()) }
+    var inboxSearchQuery by remember { mutableStateOf("") }
+    var inboxSearchExpanded by remember { mutableStateOf(false) }
     var pendingBackupExportUri by remember { mutableStateOf<Uri?>(null) }
     var pendingBackupImportBytes by remember { mutableStateOf<ByteArray?>(null) }
     val exportLauncher =
@@ -166,11 +190,14 @@ private fun BirMessengerShell(
     }
 
     // Proper Android back-stack navigation instead of closing the app immediately.
-    BackHandler(enabled = backStack.isNotEmpty() || state.selectedTab != ShellTab.INBOX) {
-        if (backStack.isNotEmpty()) {
-            backStack = backStack.dropLast(1)
-        } else {
-            viewModel.selectTab(ShellTab.INBOX)
+    BackHandler(enabled = backStack.isNotEmpty() || inboxSearchExpanded || state.selectedTab != ShellTab.INBOX) {
+        when {
+            backStack.isNotEmpty() -> backStack = backStack.dropLast(1)
+            inboxSearchExpanded -> {
+                inboxSearchExpanded = false
+                inboxSearchQuery = ""
+            }
+            else -> viewModel.selectTab(ShellTab.INBOX)
         }
     }
 
@@ -199,23 +226,56 @@ private fun BirMessengerShell(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            ShellTopBar(activeIdentity) { showIdentitySheet = true }
+            FloatingShellTopBar(
+                state =
+                    ShellTopBarState(
+                        selectedTab = state.selectedTab,
+                        activeIdentity = activeIdentity,
+                        searchQuery = inboxSearchQuery,
+                        searchExpanded = inboxSearchExpanded,
+                        onExpandSearch = { inboxSearchExpanded = true },
+                        onCollapseSearch = {
+                            inboxSearchExpanded = false
+                            inboxSearchQuery = ""
+                        },
+                        onSearchQueryChange = { inboxSearchQuery = it },
+                        onOpenStarred = { backStack = backStack + DetailRoute.StarredMessages },
+                        onSwitchIdentity = { showIdentitySheet = true },
+                    ),
+            )
         },
         bottomBar = {
             ShellNavigationBar(
                 selectedTab = state.selectedTab,
                 unreadCount = state.totalUnreadCount,
-                onSelectTab = viewModel::selectTab,
+                onSelectTab = { tab ->
+                    if (tab != ShellTab.INBOX) {
+                        inboxSearchExpanded = false
+                        inboxSearchQuery = ""
+                    }
+                    viewModel.selectTab(tab)
+                },
             )
         },
     ) { innerPadding ->
         ShellBody(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
+                    .imePadding(),
             params =
                 ShellBodyParams(
                     state = state,
                     activeIdentity = activeIdentity,
+                    searchQuery = inboxSearchQuery,
+                    onClearSearch = {
+                        inboxSearchQuery = ""
+                        inboxSearchExpanded = false
+                    },
                     viewModel = viewModel,
                     onPush = { next -> backStack = backStack + next },
                     onShowIdentities = { showIdentitySheet = true },
@@ -262,49 +322,174 @@ private fun BirMessengerShell(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private data class ShellTopBarState(
+    val selectedTab: ShellTab,
+    val activeIdentity: Identity?,
+    val searchQuery: String,
+    val searchExpanded: Boolean,
+    val onExpandSearch: () -> Unit,
+    val onCollapseSearch: () -> Unit,
+    val onSearchQueryChange: (String) -> Unit,
+    val onOpenStarred: () -> Unit,
+    val onSwitchIdentity: () -> Unit,
+)
+
 @Composable
-private fun ShellTopBar(
-    activeIdentity: Identity?,
-    onSwitchIdentity: () -> Unit,
-) {
-    TopAppBar(
-        title = {
-            val title = activeIdentity?.displayName ?: stringResource(R.string.app_name)
-            Column {
+private fun FloatingShellTopBar(state: ShellTopBarState) {
+    val barColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = FLOATING_BAR_ALPHA)
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = FLOATING_BAR_MARGIN_DP.dp, vertical = FLOATING_BAR_TOP_DP.dp),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(FLOATING_BAR_CORNER_DP.dp),
+            color = barColor,
+            shadowElevation = FLOATING_TOP_ELEVATION_DP.dp,
+            modifier = Modifier.fillMaxWidth().heightIn(min = FLOATING_BAR_HEIGHT_DP.dp),
+        ) {
+            if (state.selectedTab == ShellTab.INBOX && state.searchExpanded) {
+                ExpandedInboxSearchContent(state)
+            } else if (state.selectedTab == ShellTab.INBOX) {
+                CollapsedInboxSearchContent(state)
+            } else {
+                TabHeaderBarContent(state)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpandedInboxSearchContent(state: ShellTopBarState) {
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = BirSpacing.XSmall),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = state.onCollapseSearch) {
+            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Close search")
+        }
+        Box(modifier = Modifier.weight(1f).padding(vertical = BirSpacing.Small)) {
+            if (state.searchQuery.isEmpty()) {
                 Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelSmall,
+                    text = "Search chats or messages",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        },
-        actions = {
-            activeIdentity?.let { identity ->
-                val label = stringResource(R.string.switch_identity)
-                IconButton(
-                    onClick = onSwitchIdentity,
-                    modifier = Modifier.semantics { contentDescription = label },
-                ) {
-                    IdentityAvatar(displayName = identity.displayName, colorSeed = identity.colorSeed)
-                }
+            BasicTextField(
+                value = state.searchQuery,
+                onValueChange = state.onSearchQueryChange,
+                singleLine = true,
+                textStyle =
+                    MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+            )
+        }
+        if (state.searchQuery.isNotEmpty()) {
+            IconButton(onClick = { state.onSearchQueryChange("") }) {
+                Icon(Icons.Outlined.Close, contentDescription = "Clear search")
             }
-        },
-    )
+        }
+    }
+}
+
+@Composable
+private fun CollapsedInboxSearchContent(state: ShellTopBarState) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = BirSpacing.Medium, end = BirSpacing.XSmall),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BirLogoMark(size = LOGO_BAR_SIZE_DP.dp)
+        Spacer(modifier = Modifier.width(BirSpacing.Small))
+        Text(
+            text = "Search BirMessenger",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .clickable(onClick = state.onExpandSearch)
+                    .padding(vertical = BirSpacing.Medium),
+        )
+        IconButton(onClick = state.onOpenStarred) {
+            Icon(Icons.Outlined.StarOutline, contentDescription = "Starred messages")
+        }
+        IdentityBarButton(state.activeIdentity, state.onSwitchIdentity)
+    }
+}
+
+@Composable
+private fun TabHeaderBarContent(state: ShellTopBarState) {
+    val tabTitle =
+        when (state.selectedTab) {
+            ShellTab.INBOX -> stringResource(R.string.nav_inbox)
+            ShellTab.PEOPLE -> stringResource(R.string.nav_people)
+            ShellTab.CALLS -> stringResource(R.string.nav_calls)
+            ShellTab.SETTINGS -> stringResource(R.string.nav_settings)
+        }
+    val subtitle = state.activeIdentity?.displayName ?: stringResource(R.string.app_name)
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = BirSpacing.Medium, end = BirSpacing.XSmall),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BirLogoMark(size = LOGO_BAR_SIZE_DP.dp)
+        Spacer(modifier = Modifier.width(BirSpacing.Small))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = tabTitle,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IdentityBarButton(state.activeIdentity, state.onSwitchIdentity)
+    }
+}
+
+@Composable
+private fun IdentityBarButton(
+    activeIdentity: Identity?,
+    onSwitchIdentity: () -> Unit,
+) {
+    activeIdentity?.let { identity ->
+        val label = stringResource(R.string.switch_identity)
+        IconButton(
+            onClick = onSwitchIdentity,
+            modifier = Modifier.semantics { contentDescription = label },
+        ) {
+            IdentityAvatar(
+                displayName = identity.displayName,
+                colorSeed = identity.colorSeed,
+                size = AVATAR_BAR_SIZE_DP.dp,
+            )
+        }
+    }
 }
 
 private data class ShellBodyParams(
     val state: AppShellUiState,
     val activeIdentity: Identity?,
+    val searchQuery: String,
+    val onClearSearch: () -> Unit,
     val viewModel: AppShellViewModel,
     val onPush: (DetailRoute) -> Unit,
     val onShowIdentities: () -> Unit,
@@ -361,6 +546,8 @@ private fun ShellBody(
                     onAddAccount = { params.onPush(DetailRoute.AddAccount) },
                     onOpenPeople = { viewModel.selectTab(ShellTab.PEOPLE) },
                     onOpenStarred = { params.onPush(DetailRoute.StarredMessages) },
+                    searchQuery = params.searchQuery,
+                    onClearSearch = params.onClearSearch,
                 )
             ShellTab.PEOPLE ->
                 PeopleScreen(
@@ -558,68 +745,103 @@ private fun ShellNavigationBar(
     val density = LocalDensity.current
     val clampedDensity = Density(density.density, fontScale = density.fontScale.coerceAtMost(MAX_NAV_FONT_SCALE))
     CompositionLocalProvider(LocalDensity provides clampedDensity) {
-        NavigationBar {
-            NavigationBarItem(
-                selected = selectedTab == ShellTab.INBOX,
-                onClick = { onSelectTab(ShellTab.INBOX) },
-                icon = {
-                    if (unreadCount > 0) {
-                        BadgedBox(badge = { Badge { Text(unreadCount.toString(), maxLines = 1, softWrap = false) } }) {
-                            Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null)
-                        }
-                    } else {
-                        Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null)
-                    }
-                },
-                label = {
-                    Text(
-                        stringResource(R.string.nav_inbox),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = BirSpacing.Medium, vertical = FLOATING_BAR_TOP_DP.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(FLOATING_BAR_CORNER_DP.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shadowElevation = FLOATING_NAV_ELEVATION_DP.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = FLOATING_BAR_TOP_DP.dp, vertical = FLOATING_BAR_TOP_DP.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FloatingNavItem(
+                        icon = Icons.Outlined.ChatBubbleOutline,
+                        label = stringResource(R.string.nav_inbox),
+                        selected = selectedTab == ShellTab.INBOX,
+                        badgeCount = unreadCount,
+                        onClick = { onSelectTab(ShellTab.INBOX) },
+                        modifier = Modifier.weight(1f),
                     )
-                },
-            )
-            NavigationBarItem(
-                selected = selectedTab == ShellTab.PEOPLE,
-                onClick = { onSelectTab(ShellTab.PEOPLE) },
-                icon = { Icon(Icons.Outlined.PeopleOutline, contentDescription = null) },
-                label = {
-                    Text(
-                        stringResource(R.string.nav_people),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                    FloatingNavItem(
+                        icon = Icons.Outlined.PeopleOutline,
+                        label = stringResource(R.string.nav_people),
+                        selected = selectedTab == ShellTab.PEOPLE,
+                        badgeCount = 0,
+                        onClick = { onSelectTab(ShellTab.PEOPLE) },
+                        modifier = Modifier.weight(1f),
                     )
-                },
-            )
-            NavigationBarItem(
-                selected = selectedTab == ShellTab.CALLS,
-                onClick = { onSelectTab(ShellTab.CALLS) },
-                icon = { Icon(Icons.Outlined.Call, contentDescription = null) },
-                label = {
-                    Text(
-                        stringResource(R.string.nav_calls),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                    FloatingNavItem(
+                        icon = Icons.Outlined.Call,
+                        label = stringResource(R.string.nav_calls),
+                        selected = selectedTab == ShellTab.CALLS,
+                        badgeCount = 0,
+                        onClick = { onSelectTab(ShellTab.CALLS) },
+                        modifier = Modifier.weight(1f),
                     )
-                },
-            )
-            NavigationBarItem(
-                selected = selectedTab == ShellTab.SETTINGS,
-                onClick = { onSelectTab(ShellTab.SETTINGS) },
-                icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
-                label = {
-                    Text(
-                        stringResource(R.string.nav_settings),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                    FloatingNavItem(
+                        icon = Icons.Outlined.Settings,
+                        label = stringResource(R.string.nav_settings),
+                        selected = selectedTab == ShellTab.SETTINGS,
+                        badgeCount = 0,
+                        onClick = { onSelectTab(ShellTab.SETTINGS) },
+                        modifier = Modifier.weight(1f),
                     )
-                },
-            )
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun FloatingNavItem(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    badgeCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bgColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+    val fgColor =
+        if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(FLOATING_NAV_ITEM_CORNER_DP.dp))
+                .background(bgColor)
+                .clickable(onClick = onClick)
+                .padding(horizontal = BirSpacing.XSmall, vertical = FLOATING_NAV_ITEM_PAD_DP.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        if (badgeCount > 0) {
+            BadgedBox(badge = { Badge { Text(badgeCount.toString(), maxLines = 1, softWrap = false) } }) {
+                Icon(icon, contentDescription = null, tint = fgColor, modifier = Modifier.size(NAV_ICON_SIZE_DP.dp))
+            }
+        } else {
+            Icon(icon, contentDescription = null, tint = fgColor, modifier = Modifier.size(NAV_ICON_SIZE_DP.dp))
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = fgColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -756,4 +978,16 @@ private fun IdentityNameDialog(
 
 private const val SHARE_PREVIEW_LEN = 120
 private const val MAX_SHARE_TARGETS = 10
-private const val MAX_NAV_FONT_SCALE = 1.2f
+private const val MAX_NAV_FONT_SCALE = 1.15f
+private const val FLOATING_BAR_MARGIN_DP = 10
+private const val FLOATING_BAR_TOP_DP = 6
+private const val FLOATING_BAR_CORNER_DP = 26
+private const val FLOATING_BAR_HEIGHT_DP = 52
+private const val FLOATING_BAR_ALPHA = 0.92f
+private const val FLOATING_TOP_ELEVATION_DP = 3
+private const val FLOATING_NAV_ELEVATION_DP = 6
+private const val FLOATING_NAV_ITEM_CORNER_DP = 20
+private const val FLOATING_NAV_ITEM_PAD_DP = 6
+private const val LOGO_BAR_SIZE_DP = 28
+private const val AVATAR_BAR_SIZE_DP = 32
+private const val NAV_ICON_SIZE_DP = 22

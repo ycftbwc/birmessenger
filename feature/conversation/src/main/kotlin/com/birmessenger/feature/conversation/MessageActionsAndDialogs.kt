@@ -22,11 +22,19 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Forward
+import androidx.compose.material.icons.automirrored.outlined.Reply
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,11 +52,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.birmessenger.core.designsystem.BirSpacing
 import com.birmessenger.core.designsystem.ChatThemePreset
 import com.birmessenger.core.designsystem.EncryptionBadge
@@ -68,10 +79,18 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+internal enum class BubbleGroupPosition {
+    SINGLE,
+    TOP,
+    MIDDLE,
+    BOTTOM,
+}
+
 internal data class MessageBubbleStyle(
     val chatTheme: ChatThemePreset,
     val darkTheme: Boolean,
     val isStarred: Boolean,
+    val groupPosition: BubbleGroupPosition = BubbleGroupPosition.SINGLE,
 )
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
@@ -93,18 +112,23 @@ internal fun MessageBubble(
         } else {
             style.chatTheme.incomingBubble(style.darkTheme)
         }
-    val bubbleShape =
-        if (isOutgoing) {
-            RoundedCornerShape(topStart = 16.dp, topEnd = 4.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
+    val bubbleShape = groupedBubbleShape(isOutgoing = isOutgoing, position = style.groupPosition)
+    val topGap =
+        if (style.groupPosition == BubbleGroupPosition.MIDDLE || style.groupPosition == BubbleGroupPosition.BOTTOM) {
+            GROUP_INNER_GAP_DP.dp
         } else {
-            RoundedCornerShape(topStart = 4.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
+            GROUP_OUTER_GAP_DP.dp
         }
+    val showSender =
+        !isOutgoing &&
+            (style.groupPosition == BubbleGroupPosition.SINGLE || style.groupPosition == BubbleGroupPosition.TOP)
     var dragAccum by remember(message.id) { mutableFloatStateOf(0f) }
 
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .padding(top = topGap)
                 .pointerInput(message.id) {
                     detectHorizontalDragGestures(
                         onDragEnd = { dragAccum = 0f },
@@ -132,7 +156,7 @@ internal fun MessageBubble(
                 modifier = Modifier.padding(horizontal = BirSpacing.Medium, vertical = BirSpacing.Small),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                if (!isOutgoing) {
+                if (showSender) {
                     Text(
                         text = message.senderDisplayName,
                         style = MaterialTheme.typography.labelSmall,
@@ -341,7 +365,23 @@ internal data class MessageActionCallbacks(
     val onRetract: () -> Unit,
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+private fun groupedBubbleShape(
+    isOutgoing: Boolean,
+    position: BubbleGroupPosition,
+): RoundedCornerShape {
+    val large = BUBBLE_LARGE_DP.dp
+    val small = BUBBLE_SMALL_DP.dp
+    return when {
+        position == BubbleGroupPosition.SINGLE -> RoundedCornerShape(large)
+        isOutgoing && position == BubbleGroupPosition.TOP -> RoundedCornerShape(large, large, small, large)
+        isOutgoing && position == BubbleGroupPosition.MIDDLE -> RoundedCornerShape(large, small, small, large)
+        isOutgoing -> RoundedCornerShape(large, small, large, large)
+        position == BubbleGroupPosition.TOP -> RoundedCornerShape(large, large, large, small)
+        position == BubbleGroupPosition.MIDDLE -> RoundedCornerShape(small, large, large, small)
+        else -> RoundedCornerShape(small, large, large, large)
+    }
+}
+
 @Composable
 internal fun MessageActionDialog(
     message: Message,
@@ -349,41 +389,93 @@ internal fun MessageActionDialog(
     actions: MessageActionCallbacks,
 ) {
     val isOutgoing = message.direction == MessageDirection.OUTGOING
-    AlertDialog(
-        onDismissRequest = actions.onDismiss,
-        title = { Text("Message actions") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
-                FlowRow(
+    Dialog(onDismissRequest = actions.onDismiss) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(REACTION_PILL_DP.dp),
+                shadowElevation = 4.dp,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = BirSpacing.Small, vertical = BirSpacing.XSmall),
                     horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
-                    verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    listOf("👍", "❤️", "😂", "😮", "😢", "🙏").forEach { emoji ->
-                        TextButton(onClick = { actions.onReact(emoji) }) {
+                    QUICK_ACTION_REACTIONS.forEach { emoji ->
+                        Box(
+                            modifier =
+                                Modifier
+                                    .clip(CircleShape)
+                                    .clickable { actions.onReact(emoji) }
+                                    .padding(horizontal = REACTION_PAD_DP.dp, vertical = BirSpacing.XSmall),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Text(emoji, maxLines = 1, softWrap = false)
                         }
                     }
                 }
-                OutlinedButton(onClick = actions.onReply, modifier = Modifier.fillMaxWidth()) { Text("Reply") }
-                OutlinedButton(onClick = actions.onCopy, modifier = Modifier.fillMaxWidth()) { Text("Copy text") }
-                OutlinedButton(onClick = actions.onForward, modifier = Modifier.fillMaxWidth()) { Text("Forward") }
-                OutlinedButton(onClick = actions.onToggleStar, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (isStarred) "Unstar message" else "Star message")
-                }
-                OutlinedButton(onClick = actions.onInfo, modifier = Modifier.fillMaxWidth()) { Text("Message info") }
-                if (isOutgoing && !message.isRetracted) {
-                    OutlinedButton(onClick = actions.onEdit, modifier = Modifier.fillMaxWidth()) {
-                        Text("Edit message")
-                    }
-                    OutlinedButton(onClick = actions.onRetract, modifier = Modifier.fillMaxWidth()) {
-                        Text("Delete / retract")
+            }
+            Spacer(modifier = Modifier.height(BirSpacing.Small))
+            Surface(
+                shape = RoundedCornerShape(ACTION_CARD_RADIUS_DP.dp),
+                shadowElevation = 4.dp,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(vertical = BirSpacing.XSmall)) {
+                    MessageActionRow(Icons.AutoMirrored.Outlined.Reply, "Reply", onClick = actions.onReply)
+                    MessageActionRow(Icons.Outlined.ContentCopy, "Copy text", onClick = actions.onCopy)
+                    MessageActionRow(Icons.AutoMirrored.Outlined.Forward, "Forward", onClick = actions.onForward)
+                    MessageActionRow(
+                        if (isStarred) Icons.Outlined.Star else Icons.Outlined.StarOutline,
+                        if (isStarred) "Unstar message" else "Star message",
+                        onClick = actions.onToggleStar,
+                    )
+                    MessageActionRow(Icons.Outlined.Info, "Message info", onClick = actions.onInfo)
+                    if (isOutgoing && !message.isRetracted) {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = BirSpacing.XSmall))
+                        MessageActionRow(Icons.Outlined.Edit, "Edit message", onClick = actions.onEdit)
+                        MessageActionRow(
+                            Icons.Outlined.DeleteOutline,
+                            "Delete / retract",
+                            tint = MaterialTheme.colorScheme.error,
+                            onClick = actions.onRetract,
+                        )
                     }
                 }
             }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = actions.onDismiss) { Text("Close") } },
-    )
+        }
+    }
+}
+
+@Composable
+private fun MessageActionRow(
+    icon: ImageVector,
+    label: String,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = BirSpacing.Large, vertical = BirSpacing.Medium),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(BirSpacing.Large),
+    ) {
+        Icon(icon, contentDescription = null, tint = tint)
+        Text(
+            text = label,
+            color = tint,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable
@@ -586,6 +678,14 @@ private const val WEEK_SECONDS = 7 * DAY_SECONDS
 private const val NINETY_DAYS_SECONDS = 90 * DAY_SECONDS
 private const val MS_PER_SEC = 1000L
 private const val BUBBLE_MAX_WIDTH_DP = 300
+private const val BUBBLE_LARGE_DP = 16
+private const val BUBBLE_SMALL_DP = 6
+private const val GROUP_INNER_GAP_DP = 2
+private const val GROUP_OUTER_GAP_DP = 8
+private const val REACTION_PILL_DP = 32
+private const val REACTION_PAD_DP = 6
+private const val ACTION_CARD_RADIUS_DP = 18
 private const val SWIPE_REPLY_THRESHOLD_PX = 56f
 private const val MAX_FORWARD_TARGETS = 12
 private val WAVE_BARS_DP = listOf(8, 16, 12, 22, 14, 18, 10, 20, 12, 16, 8, 14)
+private val QUICK_ACTION_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")

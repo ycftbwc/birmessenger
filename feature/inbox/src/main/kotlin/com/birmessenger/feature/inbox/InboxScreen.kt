@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,12 +24,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Archive
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.MarkChatRead
@@ -36,8 +35,6 @@ import androidx.compose.material.icons.outlined.MarkChatUnread
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -52,7 +49,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -348,23 +344,20 @@ fun InboxScreen(
     onAddAccount: () -> Unit = {},
     onOpenPeople: () -> Unit = {},
     onOpenStarred: () -> Unit = {},
+    searchQuery: String = "",
+    onClearSearch: () -> Unit = {},
     viewModel: InboxViewModel = koinViewModel(),
 ) {
     LaunchedEffect(identityId) { viewModel.bindIdentity(identityId) }
+    LaunchedEffect(searchQuery) { viewModel.updateQuery(searchQuery) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var linkingConversation by remember { mutableStateOf<InboxEntry.UnknownDirect?>(null) }
     var actionTarget by remember { mutableStateOf<InboxEntry?>(null) }
     var showingArchived by remember { mutableStateOf(false) }
-    var searchExpanded by remember { mutableStateOf(false) }
     var showNewChatSheet by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = showingArchived || searchExpanded) {
-        if (searchExpanded) {
-            searchExpanded = false
-            viewModel.updateQuery("")
-        } else {
-            showingArchived = false
-        }
+    BackHandler(enabled = showingArchived) {
+        showingArchived = false
     }
 
     val visibleEntries = if (showingArchived) state.archivedEntries else state.entries
@@ -377,6 +370,7 @@ fun InboxScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             if (!showingArchived) {
                 FloatingActionButton(
@@ -393,17 +387,6 @@ fun InboxScreen(
             if (showingArchived) {
                 ArchivedHeaderBar(onBack = { showingArchived = false })
             } else {
-                InboxSearchHeader(
-                    query = state.filter.query,
-                    expanded = searchExpanded,
-                    onExpand = { searchExpanded = true },
-                    onCollapse = {
-                        searchExpanded = false
-                        viewModel.updateQuery("")
-                    },
-                    onQueryChange = viewModel::updateQuery,
-                    onOpenStarred = onOpenStarred,
-                )
                 FilterChipRow(
                     filter = state.filter,
                     groups = state.groups,
@@ -424,7 +407,10 @@ fun InboxScreen(
                 InboxWelcomeEmpty(
                     isArchivedView = showingArchived,
                     hasActiveFilter = hasActiveFilter,
-                    onClearFilters = viewModel::clearFilters,
+                    onClearFilters = {
+                        viewModel.clearFilters()
+                        onClearSearch()
+                    },
                     onAddAccount = onAddAccount,
                     onLoadDemoSandbox = onLoadDemoSandbox,
                 )
@@ -531,7 +517,10 @@ private fun InboxListContent(
                 onClick = { onOpenEntry(entry) },
                 onLongClick = { onLongClickEntry(entry) },
             )
-            HorizontalDivider(modifier = Modifier.padding(start = DIVIDER_INSET_DP.dp))
+            HorizontalDivider(
+                modifier = Modifier.padding(start = DIVIDER_INSET_DP.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = DIVIDER_ALPHA),
+            )
         }
         if (!showingArchived && state.ftsHits.isNotEmpty()) {
             item(key = "fts-header") {
@@ -565,79 +554,6 @@ private fun ArchivedHeaderBar(onBack: () -> Unit) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-@Composable
-private fun InboxSearchHeader(
-    query: String,
-    expanded: Boolean,
-    onExpand: () -> Unit,
-    onCollapse: () -> Unit,
-    onQueryChange: (String) -> Unit,
-    onOpenStarred: () -> Unit,
-) {
-    if (expanded) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = {
-                Text("Search chats or messages", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            },
-            leadingIcon = {
-                IconButton(onClick = onCollapse) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Close search")
-                }
-            },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChange("") }) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Clear search")
-                    }
-                }
-            },
-            shape = RoundedCornerShape(SEARCH_PILL_DP.dp),
-            singleLine = true,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = BirSpacing.Large, vertical = BirSpacing.Small),
-        )
-    } else {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = BirSpacing.Large, vertical = BirSpacing.Small),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-        ) {
-            Surface(
-                shape = RoundedCornerShape(SEARCH_PILL_DP.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                onClick = onExpand,
-                modifier = Modifier.weight(1f),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = BirSpacing.Medium, vertical = BirSpacing.Small),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-                ) {
-                    Icon(
-                        Icons.Outlined.Search,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "Search chats or messages",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            IconButton(onClick = onOpenStarred) {
-                Icon(Icons.Outlined.StarOutline, contentDescription = "Starred messages")
-            }
-        }
     }
 }
 
@@ -784,7 +700,7 @@ private fun InboxRow(
             displayName = title,
             colorSeed = title.hashCode(),
             protocol = primaryProto,
-            size = 48.dp,
+            size = INBOX_AVATAR_DP.dp,
         )
         Spacer(modifier = Modifier.width(BirSpacing.Medium))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1184,8 +1100,9 @@ private fun LinkUnknownSheet(
     }
 }
 
-private const val SEARCH_PILL_DP = 24
-private const val DIVIDER_INSET_DP = 76
+private const val INBOX_AVATAR_DP = 52
+private const val DIVIDER_INSET_DP = 80
+private const val DIVIDER_ALPHA = 0.5f
 private const val MAX_MULTI_BADGES = 4
 private const val MAX_NEW_CHAT_PEOPLE = 12
 private const val EIGHT_HOURS_MS = 8L * 60L * 60L * 1000L

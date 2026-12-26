@@ -36,6 +36,8 @@ private val BirLightColors =
         tertiary = Color(0xFF4F5E7D),
         background = Color(0xFFF6FAFA),
         surface = Color(0xFFF6FAFA),
+        surfaceContainer = Color(0xFFEEF5F5),
+        surfaceContainerHigh = Color(0xFFE7F0F0),
         surfaceVariant = Color(0xFFDAE5E5),
         error = Color(0xFFBA1A1A),
     )
@@ -53,6 +55,8 @@ private val BirDarkColors =
         tertiary = Color(0xFFB7C7EA),
         background = Color(0xFF0E1415),
         surface = Color(0xFF0E1415),
+        surfaceContainer = Color(0xFF182223),
+        surfaceContainerHigh = Color(0xFF1F2A2B),
         surfaceVariant = Color(0xFF3F4949),
         error = Color(0xFFFFB4AB),
     )
