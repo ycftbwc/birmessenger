@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -11,16 +12,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Call
@@ -30,8 +27,9 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,10 +38,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -55,7 +51,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -71,17 +66,13 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.birmessenger.core.designsystem.BirMessengerTheme
 import com.birmessenger.core.designsystem.BirSpacing
-import com.birmessenger.core.designsystem.EncryptionBadge
 import com.birmessenger.core.designsystem.IdentityAvatar
 import com.birmessenger.core.designsystem.OfflineStatusBanner
-import com.birmessenger.core.designsystem.ProtocolBadge
 import com.birmessenger.core.designsystem.SkeletonConversationList
 import com.birmessenger.core.model.Conversation
 import com.birmessenger.core.model.ConversationId
 import com.birmessenger.core.model.Identity
 import com.birmessenger.core.model.PersonId
-import com.birmessenger.core.model.ProtocolType
-import com.birmessenger.core.model.SecurityLevel
 import com.birmessenger.core.service.ConnectionForegroundService
 import com.birmessenger.feature.contacts.PeopleScreen
 import com.birmessenger.feature.contacts.PersonDetailScreen
@@ -90,7 +81,6 @@ import com.birmessenger.feature.conversation.ConversationTarget
 import com.birmessenger.feature.inbox.InboxScreen
 import com.birmessenger.feature.onboarding.AccountsScreen
 import com.birmessenger.feature.onboarding.AddAccountScreen
-import com.birmessenger.protocol.sms.DefaultSmsRoleHelper
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 
@@ -110,6 +100,8 @@ private sealed interface DetailRoute {
     data object Accounts : DetailRoute
 
     data object AddAccount : DetailRoute
+
+    data object StarredMessages : DetailRoute
 }
 
 class MainActivity : FragmentActivity() {
@@ -149,7 +141,7 @@ private fun BirMessengerShell(
     var showIdentitySheet by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var renamingIdentity by remember { mutableStateOf<Identity?>(null) }
-    var activeRoute by remember { mutableStateOf<DetailRoute?>(null) }
+    var backStack by remember { mutableStateOf<List<DetailRoute>>(emptyList()) }
     var pendingBackupExportUri by remember { mutableStateOf<Uri?>(null) }
     var pendingBackupImportBytes by remember { mutableStateOf<ByteArray?>(null) }
     val exportLauncher =
@@ -173,6 +165,15 @@ private fun BirMessengerShell(
         }
     }
 
+    // Proper Android back-stack navigation instead of closing the app immediately.
+    BackHandler(enabled = backStack.isNotEmpty() || state.selectedTab != ShellTab.INBOX) {
+        if (backStack.isNotEmpty()) {
+            backStack = backStack.dropLast(1)
+        } else {
+            viewModel.selectTab(ShellTab.INBOX)
+        }
+    }
+
     if (!unlocked && (state.biometricLockEnabled || state.hasPin)) {
         AppLockGate(
             activity = activity,
@@ -185,9 +186,15 @@ private fun BirMessengerShell(
     }
 
     val activeIdentity = state.activeIdentity
-    val currentRoute = activeRoute
+    val currentRoute = backStack.lastOrNull()
     if (currentRoute != null && activeIdentity != null) {
-        DetailRouteHost(activeIdentity, currentRoute) { activeRoute = it }
+        DetailRouteHost(
+            activeIdentity = activeIdentity,
+            route = currentRoute,
+            state = state,
+            onPush = { next -> backStack = backStack + next },
+            onPop = { backStack = backStack.dropLast(1) },
+        )
         return
     }
 
@@ -196,7 +203,11 @@ private fun BirMessengerShell(
             ShellTopBar(activeIdentity) { showIdentitySheet = true }
         },
         bottomBar = {
-            ShellNavigationBar(state.selectedTab, viewModel::selectTab)
+            ShellNavigationBar(
+                selectedTab = state.selectedTab,
+                unreadCount = state.totalUnreadCount,
+                onSelectTab = viewModel::selectTab,
+            )
         },
     ) { innerPadding ->
         ShellBody(
@@ -206,7 +217,7 @@ private fun BirMessengerShell(
                     state = state,
                     activeIdentity = activeIdentity,
                     viewModel = viewModel,
-                    onNavigate = { activeRoute = it },
+                    onPush = { next -> backStack = backStack + next },
                     onShowIdentities = { showIdentitySheet = true },
                     onStartService = { ConnectionForegroundService.start(context) },
                     onStopService = { ConnectionForegroundService.stop(context) },
@@ -264,6 +275,7 @@ private fun ShellTopBar(
                 Text(
                     text = stringResource(R.string.app_name),
                     style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -294,7 +306,7 @@ private data class ShellBodyParams(
     val state: AppShellUiState,
     val activeIdentity: Identity?,
     val viewModel: AppShellViewModel,
-    val onNavigate: (DetailRoute) -> Unit,
+    val onPush: (DetailRoute) -> Unit,
     val onShowIdentities: () -> Unit,
     val onStartService: () -> Unit,
     val onStopService: () -> Unit,
@@ -343,15 +355,17 @@ private fun ShellBody(
             ShellTab.INBOX ->
                 InboxScreen(
                     identityId = activeIdentity.id,
-                    onOpenPerson = { params.onNavigate(DetailRoute.PersonChat(it)) },
-                    onOpenConversation = { params.onNavigate(DetailRoute.DirectConversation(it)) },
+                    onOpenPerson = { params.onPush(DetailRoute.PersonChat(it)) },
+                    onOpenConversation = { params.onPush(DetailRoute.DirectConversation(it)) },
                     onLoadDemoSandbox = viewModel::loadDemoSandbox,
-                    onAddAccount = { params.onNavigate(DetailRoute.AddAccount) },
+                    onAddAccount = { params.onPush(DetailRoute.AddAccount) },
+                    onOpenPeople = { viewModel.selectTab(ShellTab.PEOPLE) },
+                    onOpenStarred = { params.onPush(DetailRoute.StarredMessages) },
                 )
             ShellTab.PEOPLE ->
                 PeopleScreen(
                     identityId = activeIdentity.id,
-                    onOpenPersonDetail = { params.onNavigate(DetailRoute.PersonDetail(it)) },
+                    onOpenPersonDetail = { params.onPush(DetailRoute.PersonDetail(it)) },
                 )
             ShellTab.CALLS ->
                 CallsScreen(
@@ -369,7 +383,8 @@ private fun ShellBody(
                     actions =
                         SettingsActions(
                             onManageIdentities = params.onShowIdentities,
-                            onOpenAccounts = { params.onNavigate(DetailRoute.Accounts) },
+                            onOpenAccounts = { params.onPush(DetailRoute.Accounts) },
+                            onOpenStarred = { params.onPush(DetailRoute.StarredMessages) },
                             onStartService = params.onStartService,
                             onStopService = params.onStopService,
                             onSelectDistributor = viewModel::selectUnifiedPushDistributor,
@@ -381,6 +396,9 @@ private fun ShellBody(
                             onSetFlagSecure = viewModel::setFlagSecure,
                             onSetPin = viewModel::setPin,
                             onClearPin = viewModel::clearPin,
+                            onSetDefaultTheme = viewModel::setDefaultChatTheme,
+                            onSetReadReceipts = viewModel::setReadReceiptsEnabled,
+                            onSetAboutBio = viewModel::setAboutBio,
                         ),
                 )
         }
@@ -487,38 +505,46 @@ private fun ShareTargetDialog(
 private fun DetailRouteHost(
     activeIdentity: Identity,
     route: DetailRoute,
-    onNavigate: (DetailRoute?) -> Unit,
+    state: AppShellUiState,
+    onPush: (DetailRoute) -> Unit,
+    onPop: () -> Unit,
 ) {
     when (route) {
         is DetailRoute.PersonDetail ->
             PersonDetailScreen(
                 identityId = activeIdentity.id,
                 personId = route.personId,
-                onBack = { onNavigate(null) },
-                onOpenChat = { onNavigate(DetailRoute.PersonChat(it)) },
+                onBack = onPop,
+                onOpenChat = { onPush(DetailRoute.PersonChat(it)) },
             )
         is DetailRoute.PersonChat ->
             ConversationScreen(
                 target = ConversationTarget.UnifiedPerson(activeIdentity.id, route.personId),
-                onBack = { onNavigate(null) },
-                onOpenPersonDetail = { onNavigate(DetailRoute.PersonDetail(it)) },
+                onBack = onPop,
+                onOpenPersonDetail = { onPush(DetailRoute.PersonDetail(it)) },
             )
         is DetailRoute.DirectConversation ->
             ConversationScreen(
                 target = ConversationTarget.SingleConversation(activeIdentity.id, route.conversationId),
-                onBack = { onNavigate(null) },
-                onOpenPersonDetail = { onNavigate(DetailRoute.PersonDetail(it)) },
+                onBack = onPop,
+                onOpenPersonDetail = { onPush(DetailRoute.PersonDetail(it)) },
             )
         DetailRoute.Accounts ->
             AccountsScreen(
                 identityId = activeIdentity.id,
-                onBack = { onNavigate(null) },
-                onAddAccount = { onNavigate(DetailRoute.AddAccount) },
+                onBack = onPop,
+                onAddAccount = { onPush(DetailRoute.AddAccount) },
             )
         DetailRoute.AddAccount ->
             AddAccountScreen(
                 identityId = activeIdentity.id,
-                onBack = { onNavigate(DetailRoute.Accounts) },
+                onBack = onPop,
+            )
+        DetailRoute.StarredMessages ->
+            StarredMessagesScreen(
+                messages = state.starredMessages,
+                onBack = onPop,
+                onOpenConversation = { onPush(DetailRoute.DirectConversation(it)) },
             )
     }
 }
@@ -526,6 +552,7 @@ private fun DetailRouteHost(
 @Composable
 private fun ShellNavigationBar(
     selectedTab: ShellTab,
+    unreadCount: Int,
     onSelectTab: (ShellTab) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -535,7 +562,15 @@ private fun ShellNavigationBar(
             NavigationBarItem(
                 selected = selectedTab == ShellTab.INBOX,
                 onClick = { onSelectTab(ShellTab.INBOX) },
-                icon = { Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null) },
+                icon = {
+                    if (unreadCount > 0) {
+                        BadgedBox(badge = { Badge { Text(unreadCount.toString(), maxLines = 1, softWrap = false) } }) {
+                            Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null)
+                        }
+                    } else {
+                        Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null)
+                    }
+                },
                 label = {
                     Text(
                         stringResource(R.string.nav_inbox),
@@ -612,313 +647,6 @@ private fun BackupDialogs(
             onDismiss = onDismissImport,
             onConfirm = { pass -> onConfirmImport(bytes, pass) },
         )
-    }
-}
-
-private data class SettingsActions(
-    val onManageIdentities: () -> Unit,
-    val onOpenAccounts: () -> Unit,
-    val onStartService: () -> Unit,
-    val onStopService: () -> Unit,
-    val onSelectDistributor: (String?) -> Unit,
-    val onLoadDemoSandbox: () -> Unit,
-    val onToggleMatrixOffline: () -> Unit,
-    val onExportBackup: () -> Unit,
-    val onImportBackup: () -> Unit,
-    val onSetBiometric: (Boolean) -> Unit,
-    val onSetFlagSecure: (Boolean) -> Unit,
-    val onSetPin: (String) -> Unit,
-    val onClearPin: () -> Unit,
-)
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SettingsTab(
-    state: AppShellUiState,
-    actions: SettingsActions,
-) {
-    Column(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(BirSpacing.Large),
-        verticalArrangement = Arrangement.spacedBy(BirSpacing.Large),
-    ) {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(BirSpacing.Large),
-                verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-            ) {
-                Text(stringResource(R.string.identities_title), style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(R.string.identities_subtitle), style = MaterialTheme.typography.bodySmall)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-                    verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
-                ) {
-                    OutlinedButton(onClick = actions.onManageIdentities) {
-                        Text(
-                            stringResource(R.string.switch_identity),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    OutlinedButton(onClick = actions.onOpenAccounts) {
-                        Text(
-                            "Accounts & Onboarding",
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-        AppLockSettingsCard(state, actions)
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(BirSpacing.Large),
-                verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-            ) {
-                Text("Sandbox & Fallback Tester", style = MaterialTheme.typography.titleMedium)
-                Button(onClick = actions.onLoadDemoSandbox) { Text("Load demo sandbox") }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "Simulate Matrix offline",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f).padding(end = BirSpacing.Small),
-                    )
-                    Switch(
-                        checked = state.matrixSimulatedOffline,
-                        onCheckedChange = { actions.onToggleMatrixOffline() },
-                    )
-                }
-            }
-        }
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(BirSpacing.Large),
-                verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-            ) {
-                Text(stringResource(R.string.connectivity_title), style = MaterialTheme.typography.titleMedium)
-                Text(
-                    if (state.connectivity.serviceRunning) {
-                        stringResource(R.string.connectivity_running)
-                    } else {
-                        stringResource(R.string.connectivity_stopped)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-                    verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
-                ) {
-                    Button(onClick = actions.onStartService) {
-                        Text(
-                            stringResource(R.string.start_service),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    OutlinedButton(onClick = actions.onStopService) {
-                        Text(
-                            stringResource(R.string.pause_service),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(BirSpacing.Large),
-                verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-            ) {
-                Text(stringResource(R.string.unifiedpush_title), style = MaterialTheme.typography.titleMedium)
-                if (state.unifiedPushDistributors.isEmpty()) {
-                    Text(stringResource(R.string.unifiedpush_none), style = MaterialTheme.typography.bodySmall)
-                } else {
-                    state.unifiedPushDistributors.forEach { dist ->
-                        val active = dist == state.activeUnifiedPushDistributor
-                        OutlinedButton(onClick = { actions.onSelectDistributor(if (active) null else dist) }) {
-                            Text(if (active) "Disable $dist" else "Use $dist")
-                        }
-                    }
-                }
-            }
-        }
-        BackupSettingsCard(state.backupStatus, actions.onExportBackup, actions.onImportBackup)
-        SmsRoleSettingsCard()
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(BirSpacing.Large),
-                verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-                ) {
-                    EncryptionBadge(SecurityLevel.E2EE_VERIFIED)
-                    Text(stringResource(R.string.security_title), style = MaterialTheme.typography.titleMedium)
-                }
-                Text(
-                    "${state.connectivity.registeredProtocols.size}/${ProtocolType.entries.size} " +
-                        "protocol engines registered locally.",
-                    style = MaterialTheme.typography.labelSmall,
-                )
-                Text(stringResource(R.string.security_body), style = MaterialTheme.typography.bodySmall)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-                    verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-                ) {
-                    ProtocolType.entries.forEach { ProtocolBadge(it) }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AppLockSettingsCard(
-    state: AppShellUiState,
-    actions: SettingsActions,
-) {
-    var pinDraft by remember { mutableStateOf("") }
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(BirSpacing.Large),
-            verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-        ) {
-            Text(stringResource(R.string.app_lock_title), style = MaterialTheme.typography.titleMedium)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(R.string.app_lock_biometric),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f).padding(end = BirSpacing.Small),
-                )
-                Switch(checked = state.biometricLockEnabled, onCheckedChange = actions.onSetBiometric)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(R.string.app_lock_flag_secure),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f).padding(end = BirSpacing.Small),
-                )
-                Switch(checked = state.flagSecureEnabled, onCheckedChange = actions.onSetFlagSecure)
-            }
-            OutlinedTextField(
-                value = pinDraft,
-                onValueChange = { pinDraft = it },
-                label = { Text(if (state.hasPin) "Change PIN" else "Set PIN (4+ digits)") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-                verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
-            ) {
-                Button(
-                    onClick = {
-                        actions.onSetPin(pinDraft)
-                        pinDraft = ""
-                    },
-                    enabled = pinDraft.length >= 4,
-                ) {
-                    Text("Save", maxLines = 1, softWrap = false)
-                }
-                if (state.hasPin) {
-                    TextButton(onClick = actions.onClearPin) {
-                        Text("Clear", maxLines = 1, softWrap = false)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun BackupSettingsCard(
-    status: String?,
-    onExport: () -> Unit,
-    onImport: () -> Unit,
-) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(BirSpacing.Large),
-            verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-        ) {
-            Text(stringResource(R.string.backup_title), style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Argon2id + AES-256-GCM archive via Android Storage Access Framework. No cloud servers involved.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            status?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-            }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-                verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
-            ) {
-                Button(onClick = onExport) {
-                    Text(stringResource(R.string.backup_export), maxLines = 1, softWrap = false)
-                }
-                OutlinedButton(onClick = onImport) {
-                    Text(stringResource(R.string.backup_restore), maxLines = 1, softWrap = false)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SmsRoleSettingsCard() {
-    val context = LocalContext.current
-    val isDefault = remember { DefaultSmsRoleHelper.isDefaultSmsApp(context) }
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(BirSpacing.Large),
-            verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-        ) {
-            Text(stringResource(R.string.sms_role_title), style = MaterialTheme.typography.titleMedium)
-            Text(
-                if (isDefault) {
-                    "BirMessenger is your default SMS app (SMSecure v3 + DekuSMS active)."
-                } else {
-                    "Optional: opt in explicitly to handle SMS/MMS and encrypted SMS."
-                },
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (!isDefault) {
-                OutlinedButton(
-                    onClick = {
-                        DefaultSmsRoleHelper.buildRequestIntent(context)?.let {
-                            runCatching { context.startActivity(it) }
-                        }
-                    },
-                ) {
-                    Text("Set as default SMS app")
-                }
-            }
-        }
     }
 }
 

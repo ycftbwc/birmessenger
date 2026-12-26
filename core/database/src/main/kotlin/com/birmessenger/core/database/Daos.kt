@@ -190,6 +190,12 @@ interface ConversationDao {
     @Query("UPDATE conversations SET unreadCount = 0 WHERE id = :conversationId")
     suspend fun clearUnread(conversationId: String)
 
+    @Query("UPDATE conversations SET unreadCount = 1 WHERE id = :conversationId AND unreadCount = 0")
+    suspend fun markUnread(conversationId: String)
+
+    @Query("DELETE FROM conversations WHERE id = :conversationId")
+    suspend fun deleteById(conversationId: String)
+
     @Query("UPDATE conversations SET mutedUntilMs = :mutedUntilMs WHERE id = :conversationId")
     suspend fun setMutedUntil(
         conversationId: String,
@@ -215,6 +221,9 @@ interface MessageDao {
 
     @Query("SELECT * FROM messages ORDER BY timestampMs ASC, id ASC")
     suspend fun listAll(): List<MessageEntity>
+
+    @Query("SELECT * FROM messages WHERE id IN (:ids) ORDER BY timestampMs DESC")
+    suspend fun listByIds(ids: List<String>): List<MessageEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: MessageEntity)

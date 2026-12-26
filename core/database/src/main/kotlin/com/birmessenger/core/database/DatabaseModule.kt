@@ -24,4 +24,5 @@ val databaseModule =
         single { ConversationRepository(get(), get(), get(), get(), get(), get(), get()) }
         single { DemoSandboxSeeder(get(), get()) }
         single { BackupManager(get(), get()) }
+        single { ChatPreferencesStore(androidContext()) }
     }

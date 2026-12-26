@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist rounded chat bubble centered inside the 66dp safe zone -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M34,31h40c6.63,0 12,5.37 12,12v18c0,6.63 -5.37,12 -12,12h-23l-12,9c-1.32,0.99 -3.2,0.05 -3.2,-1.6v-7.4h-1.8c-6.63,0 -12,-5.37 -12,-12v-18c0,-6.63 5.37,-12 12,-12z" />
+    <!-- 3 converging protocol lines merging into 1 unified core ("Bir" = One) -->
+    <path
+        android:pathData="M43,45L54,52M65,45L54,52M54,61L54,52"
+        android:strokeColor="#FF146B6E"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.8" />
+    <path
+        android:fillColor="#FF1B998B"
+        android:pathData="M43,42a3,3 0,1 0,0 6a3,3 0,1 0,0 -6z" />
+    <path
+        android:fillColor="#FF1B998B"
+        android:pathData="M65,42a3,3 0,1 0,0 6a3,3 0,1 0,0 -6z" />
+    <path
+        android:fillColor="#FF1B998B"
+        android:pathData="M54,58a3,3 0,1 0,0 6a3,3 0,1 0,0 -6z" />
+    <path
+        android:fillColor="#FF0B3D46"
+        android:pathData="M54,47.5a4.5,4.5 0,1 0,0 9a4.5,4.5 0,1 0,0 -9z" />
+</vector>

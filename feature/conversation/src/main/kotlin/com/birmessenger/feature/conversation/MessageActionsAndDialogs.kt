@@ -1,74 +1,149 @@
 package com.birmessenger.feature.conversation
 
+import android.media.MediaPlayer
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.birmessenger.core.designsystem.BirSpacing
+import com.birmessenger.core.designsystem.ChatThemePreset
 import com.birmessenger.core.designsystem.EncryptionBadge
-import com.birmessenger.core.designsystem.ProtocolBadge
+import com.birmessenger.core.designsystem.MessageStatusTicks
+import com.birmessenger.core.designsystem.ProtocolIconBadge
+import com.birmessenger.core.designsystem.formatRelativeTime
+import com.birmessenger.core.designsystem.protocolAccentColor
+import com.birmessenger.core.designsystem.protocolIcon
+import com.birmessenger.core.designsystem.protocolShortName
 import com.birmessenger.core.model.Attachment
+import com.birmessenger.core.model.AttachmentKind
 import com.birmessenger.core.model.Conversation
 import com.birmessenger.core.model.Message
 import com.birmessenger.core.model.MessageDirection
 import com.birmessenger.core.model.Reaction
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun MessageBubble(
     message: Message,
+    quotedMessage: Message?,
     reactions: List<Reaction>,
     attachments: List<Attachment>,
+    isStarred: Boolean,
+    chatTheme: ChatThemePreset,
+    darkTheme: Boolean,
     onClick: () -> Unit,
+    onSwipeReply: () -> Unit,
 ) {
     val isOutgoing = message.direction == MessageDirection.OUTGOING
     val alignment = if (isOutgoing) Alignment.End else Alignment.Start
-    val container =
+    val container = if (isOutgoing) chatTheme.outgoingBubble(darkTheme) else chatTheme.incomingBubble(darkTheme)
+    val bubbleShape =
         if (isOutgoing) {
-            MaterialTheme.colorScheme.primaryContainer
+            RoundedCornerShape(topStart = 16.dp, topEnd = 4.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
         } else {
-            MaterialTheme.colorScheme.surfaceVariant
+            RoundedCornerShape(topStart = 4.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
         }
-    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = alignment) {
+    var dragAccum by remember(message.id) { mutableFloatStateOf(0f) }
+
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .pointerInput(message.id) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = { dragAccum = 0f },
+                        onDragCancel = { dragAccum = 0f },
+                    ) { _, delta ->
+                        dragAccum += delta
+                        if (dragAccum > SWIPE_REPLY_THRESHOLD_PX) {
+                            onSwipeReply()
+                            dragAccum = 0f
+                        }
+                    }
+                },
+        horizontalAlignment = alignment,
+    ) {
         Surface(
             color = container,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.clickable(onClick = onClick),
+            shape = bubbleShape,
+            tonalElevation = 1.dp,
+            modifier =
+                Modifier
+                    .widthIn(max = BUBBLE_MAX_WIDTH_DP.dp)
+                    .combinedClickable(onClick = onClick, onLongClick = onClick),
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = BirSpacing.Medium, vertical = BirSpacing.Small),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
-                ) {
-                    ProtocolBadge(message.protocol)
-                    EncryptionBadge(message.encryptionLevel)
-                    if (!isOutgoing) {
+                if (!isOutgoing) {
+                    Text(
+                        text = message.senderDisplayName,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = protocolAccentColor(message.protocol),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (quotedMessage != null) {
+                    QuotedReplyPreview(quotedMessage)
+                }
+                attachments.forEach { att ->
+                    if (att.kind == AttachmentKind.VOICE || att.kind == AttachmentKind.AUDIO) {
+                        VoiceNotePlayer(att)
+                    } else {
                         Text(
-                            text = message.senderDisplayName,
+                            text = "📎 ${att.fileName} (${att.sizeBytes} B)",
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -76,28 +151,10 @@ internal fun MessageBubble(
                 }
                 if (message.isRetracted) {
                     Text("Message deleted", style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic)
-                } else {
+                } else if (message.bodyText.isNotBlank()) {
                     Text(text = message.bodyText, style = MaterialTheme.typography.bodyMedium)
                 }
-                attachments.forEach { att ->
-                    Text(
-                        text = "📎 ${att.fileName} (${att.sizeBytes} B)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
-                    if (message.isEdited) {
-                        Text("(edited)", style = MaterialTheme.typography.labelSmall, fontStyle = FontStyle.Italic)
-                    }
-                    if (isOutgoing) {
-                        Text(
-                            text = message.status.name.lowercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                MessageMetaRow(message = message, isOutgoing = isOutgoing, isStarred = isStarred)
             }
         }
         if (reactions.isNotEmpty()) {
@@ -122,34 +179,335 @@ internal fun MessageBubble(
     }
 }
 
+@Composable
+private fun QuotedReplyPreview(quoted: Message) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(modifier = Modifier.padding(horizontal = BirSpacing.Small, vertical = 4.dp)) {
+            Box(
+                modifier =
+                    Modifier
+                        .width(3.dp)
+                        .height(30.dp)
+                        .background(protocolAccentColor(quoted.protocol)),
+            )
+            Spacer(modifier = Modifier.width(BirSpacing.Small))
+            Column {
+                Text(
+                    quoted.senderDisplayName,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = protocolAccentColor(quoted.protocol),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    quoted.bodyText,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceNotePlayer(att: Attachment) {
+    var playing by remember { mutableStateOf(false) }
+    val player = remember(att.localUri) { MediaPlayer() }
+    DisposableEffect(att.localUri) {
+        onDispose {
+            runCatching {
+                if (player.isPlaying) player.stop()
+                player.release()
+            }
+        }
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+        modifier = Modifier.padding(vertical = 2.dp),
+    ) {
+        IconButton(
+            onClick = {
+                runCatching {
+                    if (playing) {
+                        player.pause()
+                        playing = false
+                    } else {
+                        player.reset()
+                        player.setDataSource(att.localUri)
+                        player.setOnCompletionListener { playing = false }
+                        player.prepare()
+                        player.start()
+                        playing = true
+                    }
+                }.onFailure { playing = false }
+            },
+            modifier = Modifier.size(34.dp),
+        ) {
+            Icon(
+                if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                contentDescription = if (playing) "Pause voice note" else "Play voice note",
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            WAVE_BARS_DP.forEach { barH ->
+                Box(
+                    modifier =
+                        Modifier
+                            .width(3.dp)
+                            .height(barH.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(BirSpacing.XSmall))
+        val secs = ((att.durationMs ?: 0L) / MS_PER_SEC).coerceAtLeast(1L)
+        Text("${secs}s", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
+private fun MessageMetaRow(
+    message: Message,
+    isOutgoing: Boolean,
+    isStarred: Boolean,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = protocolIcon(message.protocol),
+            contentDescription = message.protocol.displayName,
+            tint = protocolAccentColor(message.protocol),
+            modifier = Modifier.size(12.dp),
+        )
+        Spacer(modifier = Modifier.width(3.dp))
+        if (isStarred) {
+            Icon(
+                Icons.Outlined.Star,
+                contentDescription = "Starred",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(12.dp),
+            )
+            Spacer(modifier = Modifier.width(3.dp))
+        }
+        if (message.isEdited) {
+            Text("edited · ", style = MaterialTheme.typography.labelSmall, fontStyle = FontStyle.Italic)
+        }
+        Text(
+            text = formatRelativeTime(message.timestampMs),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+        )
+        if (isOutgoing) {
+            Spacer(modifier = Modifier.width(3.dp))
+            MessageStatusTicks(message.status)
+        }
+    }
+}
+
+internal data class MessageActionCallbacks(
+    val onDismiss: () -> Unit,
+    val onReply: () -> Unit,
+    val onCopy: () -> Unit,
+    val onForward: () -> Unit,
+    val onToggleStar: () -> Unit,
+    val onInfo: () -> Unit,
+    val onReact: (String) -> Unit,
+    val onEdit: () -> Unit,
+    val onRetract: () -> Unit,
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MessageActionDialog(
     message: Message,
-    onDismiss: () -> Unit,
-    onReply: () -> Unit,
-    onReact: (String) -> Unit,
-    onEdit: () -> Unit,
-    onRetract: () -> Unit,
+    isStarred: Boolean,
+    actions: MessageActionCallbacks,
 ) {
     val isOutgoing = message.direction == MessageDirection.OUTGOING
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = actions.onDismiss,
         title = { Text("Message actions") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
+            Column(verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
                     verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
                 ) {
                     listOf("👍", "❤️", "😂", "😮", "😢", "🙏").forEach { emoji ->
-                        TextButton(onClick = { onReact(emoji) }) { Text(emoji, maxLines = 1, softWrap = false) }
+                        TextButton(onClick = { actions.onReact(emoji) }) {
+                            Text(emoji, maxLines = 1, softWrap = false)
+                        }
                     }
                 }
-                OutlinedButton(onClick = onReply, modifier = Modifier.fillMaxWidth()) { Text("Reply") }
+                OutlinedButton(onClick = actions.onReply, modifier = Modifier.fillMaxWidth()) { Text("Reply") }
+                OutlinedButton(onClick = actions.onCopy, modifier = Modifier.fillMaxWidth()) { Text("Copy text") }
+                OutlinedButton(onClick = actions.onForward, modifier = Modifier.fillMaxWidth()) { Text("Forward") }
+                OutlinedButton(onClick = actions.onToggleStar, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (isStarred) "Unstar message" else "Star message")
+                }
+                OutlinedButton(onClick = actions.onInfo, modifier = Modifier.fillMaxWidth()) { Text("Message info") }
                 if (isOutgoing && !message.isRetracted) {
-                    OutlinedButton(onClick = onEdit, modifier = Modifier.fillMaxWidth()) { Text("Edit message") }
-                    OutlinedButton(onClick = onRetract, modifier = Modifier.fillMaxWidth()) { Text("Delete / retract") }
+                    OutlinedButton(onClick = actions.onEdit, modifier = Modifier.fillMaxWidth()) {
+                        Text("Edit message")
+                    }
+                    OutlinedButton(onClick = actions.onRetract, modifier = Modifier.fillMaxWidth()) {
+                        Text("Delete / retract")
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = actions.onDismiss) { Text("Close") } },
+    )
+}
+
+@Composable
+internal fun MessageInfoDialog(
+    message: Message,
+    onDismiss: () -> Unit,
+) {
+    val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(message.timestampMs))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Message info") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(BirSpacing.Small)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+                ) {
+                    ProtocolIconBadge(message.protocol, size = 24.dp)
+                    Text(protocolShortName(message.protocol), fontWeight = FontWeight.SemiBold)
+                    EncryptionBadge(message.encryptionLevel)
+                }
+                Text("Security: ${message.encryptionLevel.label}")
+                Text("Status: ${message.status.name}")
+                Text("Sent at: $ts")
+                Text("ID: ${message.nativeMessageId}", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
+    )
+}
+
+@Composable
+internal fun ForwardMessageDialog(
+    conversations: List<Conversation>,
+    onDismiss: () -> Unit,
+    onSelect: (Conversation) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Forward to…") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
+                if (conversations.isEmpty()) {
+                    Text("No conversations available.")
+                } else {
+                    conversations.take(MAX_FORWARD_TARGETS).forEach { conv ->
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelect(conv) }
+                                    .padding(vertical = BirSpacing.Small),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+                        ) {
+                            ProtocolIconBadge(conv.protocol, size = 24.dp)
+                            Text(conv.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ChatThemeDialog(
+    selectedThemeId: String,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Chat theme") },
+        text = {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+                verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+            ) {
+                ChatThemePreset.entries.forEach { preset ->
+                    FilterChip(
+                        selected = preset.name == selectedThemeId,
+                        onClick = { onSelect(preset.name) },
+                        leadingIcon = {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(preset.previewColor),
+                            )
+                        },
+                        label = { Text(preset.displayName, maxLines = 1, softWrap = false) },
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun DisappearingTimerDialog(
+    currentSeconds: Long,
+    onDismiss: () -> Unit,
+    onSelect: (Long) -> Unit,
+) {
+    val options =
+        listOf(
+            0L to "Off",
+            DAY_SECONDS to "24 hours",
+            WEEK_SECONDS to "7 days",
+            NINETY_DAYS_SECONDS to "90 days",
+        )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Disappearing messages") },
+        text = {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+                verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+            ) {
+                options.forEach { (secs, label) ->
+                    FilterChip(
+                        selected = currentSeconds == secs,
+                        onClick = { onSelect(secs) },
+                        label = { Text(label, maxLines = 1, softWrap = false) },
+                    )
                 }
             }
         },
@@ -203,7 +561,7 @@ internal fun ConversationSettingsDialog(
                     )
                 }
                 OutlinedButton(onClick = onOpenExtensions, modifier = Modifier.fillMaxWidth()) {
-                    Text("${conversation.protocol.badgeCode} protocol tools")
+                    Text("${protocolShortName(conversation.protocol)} protocol tools")
                 }
             }
         },
@@ -214,3 +572,11 @@ internal fun ConversationSettingsDialog(
 
 private const val ONE_HOUR_MS = 3_600_000L
 private const val EIGHT_HOURS_MS = 8 * ONE_HOUR_MS
+private const val DAY_SECONDS = 86_400L
+private const val WEEK_SECONDS = 7 * DAY_SECONDS
+private const val NINETY_DAYS_SECONDS = 90 * DAY_SECONDS
+private const val MS_PER_SEC = 1000L
+private const val BUBBLE_MAX_WIDTH_DP = 300
+private const val SWIPE_REPLY_THRESHOLD_PX = 56f
+private const val MAX_FORWARD_TARGETS = 12
+private val WAVE_BARS_DP = listOf(8, 16, 12, 22, 14, 18, 10, 20, 12, 16, 8, 14)

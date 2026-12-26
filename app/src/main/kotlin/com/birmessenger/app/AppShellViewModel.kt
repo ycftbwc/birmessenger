@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.birmessenger.core.database.AccountRepository
 import com.birmessenger.core.database.BackupManager
 import com.birmessenger.core.database.CallRecordRepository
+import com.birmessenger.core.database.ChatPreferencesStore
 import com.birmessenger.core.database.ConversationRepository
 import com.birmessenger.core.database.DemoSandboxSeeder
 import com.birmessenger.core.database.IdentityRepository
@@ -15,6 +16,7 @@ import com.birmessenger.core.model.ConnectionState
 import com.birmessenger.core.model.Conversation
 import com.birmessenger.core.model.Identity
 import com.birmessenger.core.model.IdentityId
+import com.birmessenger.core.model.Message
 import com.birmessenger.core.model.MessageStatus
 import com.birmessenger.core.model.ProtocolType
 import com.birmessenger.core.protocol.ActiveCallState
@@ -58,6 +60,12 @@ data class AppShellUiState(
     val biometricLockEnabled: Boolean = false,
     val flagSecureEnabled: Boolean = false,
     val hasPin: Boolean = false,
+    val defaultChatTheme: String = "TEAL",
+    val readReceiptsEnabled: Boolean = true,
+    val aboutBio: String = "Hey there! I am using BirMessenger.",
+    val starredMessages: List<Message> = emptyList(),
+    val starredCount: Int = 0,
+    val totalUnreadCount: Int = 0,
 )
 
 class AppShellViewModel(
@@ -70,12 +78,14 @@ class AppShellViewModel(
     private val coordinator: ConnectionCoordinator,
     private val unifiedPushController: UnifiedPushController,
     private val appLockPreferences: AppLockPreferences,
+    private val chatPreferencesStore: ChatPreferencesStore,
 ) : ViewModel() {
     private val selectedTab = MutableStateFlow(ShellTab.INBOX)
     private val selectedIdentityId = MutableStateFlow<IdentityId?>(null)
     private val pushRefresh = MutableStateFlow(0)
     private val matrixOffline = MutableStateFlow(false)
     private val backupStatus = MutableStateFlow<String?>(null)
+    private val starredMessages = MutableStateFlow<List<Message>>(emptyList())
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val activeIdentityData =
@@ -104,6 +114,17 @@ class AppShellViewModel(
             appLockPreferences.hasPin,
         ) { bio, secure, pin -> Triple(bio, secure, pin) }
 
+    private val chatPrefsFlow =
+        combine(
+            chatPreferencesStore.defaultChatTheme,
+            chatPreferencesStore.readReceiptsEnabled,
+            chatPreferencesStore.aboutBio,
+            chatPreferencesStore.starredMessageIds,
+            chatPreferencesStore.archivedConversationIds,
+        ) { theme, receipts, bio, starred, archived ->
+            ChatPrefsSnapshot(theme, receipts, bio, starred, archived)
+        }
+
     val uiState: StateFlow<AppShellUiState> =
         combine(
             combine(identityRepository.observeAll(), selectedTab, selectedIdentityId) { ids, tab, activeId ->
@@ -112,12 +133,19 @@ class AppShellViewModel(
             combine(coordinator.summary, coordinator.activeCall) { sum, call -> sum to call },
             combine(pushRefresh, matrixOffline, backupStatus) { _, m, b -> m to b },
             activeIdentityData,
-            securityFlow,
-        ) { (identities, tab, activeId), (connectivity, activeCall), (simOffline, bakStatus), data, sec ->
+            combine(securityFlow, chatPrefsFlow, starredMessages) { sec, cp, stars ->
+                Triple(sec, cp, stars)
+            },
+        ) { (identities, tab, activeId), (connectivity, activeCall), (simOffline, bakStatus), data, tail ->
+            val (sec, cp, stars) = tail
             val resolved =
                 identities.firstOrNull { it.id == activeId }
                     ?: identities.firstOrNull { it.isDefault }
                     ?: identities.firstOrNull()
+            val unreadTotal =
+                data.third
+                    .filter { it.id.value !in cp.archivedIds }
+                    .sumOf { it.unreadCount }
             AppShellUiState(
                 loading = identities.isEmpty(),
                 selectedTab = tab,
@@ -135,6 +163,12 @@ class AppShellViewModel(
                 biometricLockEnabled = sec.first,
                 flagSecureEnabled = sec.second,
                 hasPin = sec.third,
+                defaultChatTheme = cp.defaultTheme,
+                readReceiptsEnabled = cp.readReceipts,
+                aboutBio = cp.aboutBio,
+                starredMessages = stars,
+                starredCount = cp.starredIds.size,
+                totalUnreadCount = unreadTotal,
             )
         }.stateIn(
             scope = viewModelScope,
@@ -147,6 +181,11 @@ class AppShellViewModel(
             val defaultIdentity = identityRepository.ensureDefaultIdentity()
             if (selectedIdentityId.value == null) {
                 selectedIdentityId.value = defaultIdentity.id
+            }
+        }
+        viewModelScope.launch {
+            chatPreferencesStore.starredMessageIds.collect { ids ->
+                starredMessages.value = conversationRepository.loadMessagesByIds(ids)
             }
         }
     }
@@ -198,6 +237,12 @@ class AppShellViewModel(
     fun setBiometricLock(enabled: Boolean) = appLockPreferences.setBiometricLockEnabled(enabled)
 
     fun setFlagSecure(enabled: Boolean) = appLockPreferences.setFlagSecureEnabled(enabled)
+
+    fun setDefaultChatTheme(themeId: String) = chatPreferencesStore.setDefaultChatTheme(themeId)
+
+    fun setReadReceiptsEnabled(enabled: Boolean) = chatPreferencesStore.setReadReceiptsEnabled(enabled)
+
+    fun setAboutBio(bio: String) = chatPreferencesStore.setAboutBio(bio)
 
     fun setPin(pin: String) {
         if (pin.length >= MIN_PIN_LEN) appLockPreferences.setPin(pin)
@@ -324,6 +369,14 @@ class AppShellViewModel(
             )
         }
     }
+
+    private data class ChatPrefsSnapshot(
+        val defaultTheme: String,
+        val readReceipts: Boolean,
+        val aboutBio: String,
+        val starredIds: Set<String>,
+        val archivedIds: Set<String>,
+    )
 
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L

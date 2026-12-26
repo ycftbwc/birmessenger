@@ -1,29 +1,41 @@
 package com.birmessenger.feature.conversation
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -35,10 +47,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.birmessenger.core.designsystem.AvatarWithProtocolBadge
 import com.birmessenger.core.designsystem.BirSpacing
+import com.birmessenger.core.designsystem.ChatThemePreset
 import com.birmessenger.core.designsystem.OfflineStatusBanner
+import com.birmessenger.core.designsystem.formatDateHeader
+import com.birmessenger.core.designsystem.protocolShortName
 import com.birmessenger.core.model.Message
 import com.birmessenger.core.model.PersonId
 import com.birmessenger.core.model.ProtocolType
@@ -61,70 +80,132 @@ fun ConversationScreen(
 ) {
     LaunchedEffect(target) { viewModel.bind(target) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val darkTheme = isSystemInDarkTheme()
+    val chatTheme = remember(state.activeThemeId) { ChatThemePreset.fromId(state.activeThemeId) }
     var selectedMessage by remember { mutableStateOf<Message?>(null) }
+    var infoMessage by remember { mutableStateOf<Message?>(null) }
+    var forwardingMessage by remember { mutableStateOf<Message?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showExtensions by remember { mutableStateOf(false) }
+    var showThemeDialog by remember { mutableStateOf(false) }
+    var showTimerDialog by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
+    var searchExpanded by remember { mutableStateOf(false) }
     val activeProtocol = state.activeConversation?.protocol
     val supportsCalls = activeProtocol in setOf(ProtocolType.SIP, ProtocolType.MATRIX, ProtocolType.XMPP)
 
+    BackHandler(enabled = searchExpanded) {
+        searchExpanded = false
+        viewModel.updateInChatQuery("")
+    }
+
+    val visibleMessages =
+        remember(state.messages, state.inChatQuery) {
+            val q = state.inChatQuery.trim().lowercase()
+            if (q.isEmpty()) state.messages else state.messages.filter { it.bodyText.lowercase().contains(q) }
+        }
+    val messageById = remember(state.messages) { state.messages.associateBy { it.id } }
+    val listState = rememberLazyListState()
+    LaunchedEffect(visibleMessages.size) {
+        if (visibleMessages.isNotEmpty()) listState.scrollToItem(visibleMessages.lastIndex)
+    }
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(state.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    if (supportsCalls) {
-                        IconButton(onClick = { viewModel.startCall(withVideo = false) }) {
-                            Icon(Icons.Outlined.Call, contentDescription = "Voice call")
-                        }
-                        IconButton(onClick = { viewModel.startCall(withVideo = true) }) {
-                            Icon(Icons.Outlined.Videocam, contentDescription = "Video call")
-                        }
-                    }
-                    if (activeProtocol != null) {
-                        IconButton(onClick = { showExtensions = true }) {
-                            Icon(Icons.Outlined.Build, contentDescription = "Protocol tools")
-                        }
-                    }
-                    state.person?.let { person ->
-                        IconButton(onClick = { onOpenPersonDetail(person.id) }) {
-                            Icon(Icons.Outlined.Person, contentDescription = "Contact priority")
-                        }
-                    }
-                    if (state.activeConversation != null) {
-                        IconButton(onClick = { showSettings = true }) {
-                            Icon(Icons.Outlined.MoreVert, contentDescription = "Conversation settings")
-                        }
-                    }
-                },
+            ConversationTopBar(
+                state = state,
+                supportsCalls = supportsCalls,
+                showMenu = showMenu,
+                actions =
+                    ConversationTopBarActions(
+                        onBack = onBack,
+                        onOpenInfo = {
+                            state.person?.let { onOpenPersonDetail(it.id) } ?: run { showSettings = true }
+                        },
+                        onVoiceCall = { viewModel.startCall(withVideo = false) },
+                        onVideoCall = { viewModel.startCall(withVideo = true) },
+                        onToggleMenu = { showMenu = it },
+                        onSearch = {
+                            showMenu = false
+                            searchExpanded = true
+                        },
+                        onOpenTheme = {
+                            showMenu = false
+                            showThemeDialog = true
+                        },
+                        onOpenTimer = {
+                            showMenu = false
+                            showTimerDialog = true
+                        },
+                        onOpenSettings = {
+                            showMenu = false
+                            showSettings = true
+                        },
+                        onTogglePin = {
+                            showMenu = false
+                            viewModel.togglePinned()
+                        },
+                        onToggleArchive = {
+                            showMenu = false
+                            viewModel.toggleArchiveConversation()
+                        },
+                        onOpenExtensions = {
+                            showMenu = false
+                            showExtensions = true
+                        },
+                        onDelete = {
+                            showMenu = false
+                            viewModel.deleteConversation(onBack)
+                        },
+                    ),
             )
         },
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            state.statusNotice?.let { OfflineStatusBanner(text = it) }
-            if (state.typingUsers.isNotEmpty()) {
-                Text(
-                    text = "${state.typingUsers.joinToString(", ")} typing...",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = BirSpacing.Large, vertical = BirSpacing.XSmall),
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .background(chatTheme.chatBackground(darkTheme)),
+        ) {
+            if (searchExpanded) {
+                InChatSearchBar(
+                    query = state.inChatQuery,
+                    matchCount = visibleMessages.size,
+                    onQueryChange = viewModel::updateInChatQuery,
+                    onClose = {
+                        searchExpanded = false
+                        viewModel.updateInChatQuery("")
+                    },
                 )
             }
+            state.statusNotice?.let { OfflineStatusBanner(text = it) }
             ThreadFilterRow(state, viewModel::selectThreadFilter)
             LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = BirSpacing.Large),
-                verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+                state = listState,
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = BirSpacing.Medium),
+                verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
             ) {
-                items(state.messages, key = { it.id.value }) { message ->
+                itemsIndexed(visibleMessages, key = { _, msg -> msg.id.value }) { idx, message ->
+                    val curDay = formatDateHeader(message.timestampMs)
+                    val prevDay = visibleMessages.getOrNull(idx - 1)?.let { formatDateHeader(it.timestampMs) }
+                    if (curDay != prevDay) {
+                        DateDividerPill(curDay)
+                    }
                     MessageBubble(
                         message = message,
+                        quotedMessage = message.replyToMessageId?.let { messageById[it] },
                         reactions = state.reactions[message.id].orEmpty(),
                         attachments = state.attachments[message.id].orEmpty(),
+                        isStarred = message.id.value in state.starredIds,
+                        chatTheme = chatTheme,
+                        darkTheme = darkTheme,
                         onClick = { selectedMessage = message },
+                        onSwipeReply = { viewModel.startReply(message) },
                     )
                 }
             }
@@ -133,6 +214,9 @@ fun ConversationScreen(
                 state = state,
                 onAttach = viewModel::setPendingAttachment,
                 onClearContext = viewModel::clearComposerContext,
+                onDraftChange = viewModel::updateDraft,
+                onOpenTools = { showExtensions = true },
+                onScheduleSms = { text, mins -> viewModel.scheduleMessage(text, mins) },
                 onSend = { params -> viewModel.send(params.text, params.extras) },
             )
         }
@@ -143,18 +227,190 @@ fun ConversationScreen(
             ConversationOverlayState(
                 state = state,
                 selectedMessage = selectedMessage,
+                infoMessage = infoMessage,
+                forwardingMessage = forwardingMessage,
                 showSettings = showSettings,
                 showExtensions = showExtensions,
+                showThemeDialog = showThemeDialog,
+                showTimerDialog = showTimerDialog,
                 onDismissMessage = { selectedMessage = null },
+                onShowInfo = { infoMessage = it },
+                onDismissInfo = { infoMessage = null },
+                onStartForward = { forwardingMessage = it },
+                onDismissForward = { forwardingMessage = null },
                 onDismissSettings = { showSettings = false },
                 onDismissExtensions = { showExtensions = false },
                 onOpenExtensions = {
                     showSettings = false
                     showExtensions = true
                 },
+                onDismissTheme = { showThemeDialog = false },
+                onDismissTimer = { showTimerDialog = false },
                 viewModel = viewModel,
             ),
     )
+}
+
+private data class ConversationTopBarActions(
+    val onBack: () -> Unit,
+    val onOpenInfo: () -> Unit,
+    val onVoiceCall: () -> Unit,
+    val onVideoCall: () -> Unit,
+    val onToggleMenu: (Boolean) -> Unit,
+    val onSearch: () -> Unit,
+    val onOpenTheme: () -> Unit,
+    val onOpenTimer: () -> Unit,
+    val onOpenSettings: () -> Unit,
+    val onTogglePin: () -> Unit,
+    val onToggleArchive: () -> Unit,
+    val onOpenExtensions: () -> Unit,
+    val onDelete: () -> Unit,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ConversationTopBar(
+    state: ConversationUiState,
+    supportsCalls: Boolean,
+    showMenu: Boolean,
+    actions: ConversationTopBarActions,
+) {
+    val activeConv = state.activeConversation
+    val subtitle =
+        when {
+            state.typingUsers.isNotEmpty() -> "typing..."
+            activeConv != null ->
+                "${protocolShortName(activeConv.protocol)} · ${activeConv.encryptionLevel.label}"
+            else -> "Tap for contact info"
+        }
+    TopAppBar(
+        navigationIcon = {
+            IconButton(onClick = actions.onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+            }
+        },
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable(onClick = actions.onOpenInfo),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AvatarWithProtocolBadge(
+                    displayName = state.title,
+                    colorSeed = state.title.hashCode(),
+                    protocol = activeConv?.protocol,
+                    size = 36.dp,
+                )
+                Spacer(modifier = Modifier.width(BirSpacing.Small))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        state.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color =
+                            if (state.typingUsers.isNotEmpty()) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        },
+        actions = {
+            if (supportsCalls) {
+                IconButton(onClick = actions.onVideoCall) {
+                    Icon(Icons.Outlined.Videocam, contentDescription = "Video call")
+                }
+                IconButton(onClick = actions.onVoiceCall) {
+                    Icon(Icons.Outlined.Call, contentDescription = "Voice call")
+                }
+            }
+            Box {
+                IconButton(onClick = { actions.onToggleMenu(true) }) {
+                    Icon(Icons.Outlined.MoreVert, contentDescription = "More options")
+                }
+                DropdownMenu(expanded = showMenu, onDismissRequest = { actions.onToggleMenu(false) }) {
+                    DropdownMenuItem(text = { Text("Search in chat") }, onClick = actions.onSearch)
+                    DropdownMenuItem(text = { Text("Chat theme") }, onClick = actions.onOpenTheme)
+                    DropdownMenuItem(text = { Text("Disappearing messages") }, onClick = actions.onOpenTimer)
+                    DropdownMenuItem(text = { Text("Mute & notifications") }, onClick = actions.onOpenSettings)
+                    DropdownMenuItem(
+                        text = { Text(if (activeConv?.pinned == true) "Unpin chat" else "Pin chat") },
+                        onClick = actions.onTogglePin,
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (state.isArchived) "Unarchive chat" else "Archive chat") },
+                        onClick = actions.onToggleArchive,
+                    )
+                    if (activeConv != null) {
+                        DropdownMenuItem(text = { Text("Protocol tools") }, onClick = actions.onOpenExtensions)
+                        DropdownMenuItem(text = { Text("Delete chat") }, onClick = actions.onDelete)
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun InChatSearchBar(
+    query: String,
+    matchCount: Int,
+    onQueryChange: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = BirSpacing.Small, vertical = BirSpacing.XSmall),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                placeholder = { Text("Search in chat", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "$matchCount",
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(horizontal = BirSpacing.Small),
+            )
+            IconButton(onClick = onClose) {
+                Icon(Icons.Outlined.Close, contentDescription = "Close search")
+            }
+        }
+    }
+}
+
+@Composable
+private fun DateDividerPill(label: String) {
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(vertical = BirSpacing.Small),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+            shape = RoundedCornerShape(10.dp),
+            tonalElevation = 1.dp,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = BirSpacing.Medium, vertical = 4.dp),
+            )
+        }
+    }
 }
 
 @Composable
@@ -180,7 +436,7 @@ private fun ThreadFilterRow(
             FilterChip(
                 selected = state.selectedThreadFilter == thread.id,
                 onClick = { onSelect(thread.id) },
-                label = { Text(thread.protocol.badgeCode, maxLines = 1, softWrap = false) },
+                label = { Text(protocolShortName(thread.protocol), maxLines = 1, softWrap = false) },
             )
         }
     }
@@ -211,7 +467,7 @@ private fun SendOverrideRow(
             FilterChip(
                 selected = state.overrideAddressId == addr.id,
                 onClick = { onSelect(addr.id) },
-                label = { Text(addr.protocol.badgeCode, maxLines = 1, softWrap = false) },
+                label = { Text(protocolShortName(addr.protocol), maxLines = 1, softWrap = false) },
             )
         }
     }
@@ -220,12 +476,22 @@ private fun SendOverrideRow(
 private data class ConversationOverlayState(
     val state: ConversationUiState,
     val selectedMessage: Message?,
+    val infoMessage: Message?,
+    val forwardingMessage: Message?,
     val showSettings: Boolean,
     val showExtensions: Boolean,
+    val showThemeDialog: Boolean,
+    val showTimerDialog: Boolean,
     val onDismissMessage: () -> Unit,
+    val onShowInfo: (Message) -> Unit,
+    val onDismissInfo: () -> Unit,
+    val onStartForward: (Message) -> Unit,
+    val onDismissForward: () -> Unit,
     val onDismissSettings: () -> Unit,
     val onDismissExtensions: () -> Unit,
     val onOpenExtensions: () -> Unit,
+    val onDismissTheme: () -> Unit,
+    val onDismissTimer: () -> Unit,
     val viewModel: ConversationViewModel,
 )
 
@@ -233,25 +499,79 @@ private data class ConversationOverlayState(
 private fun ConversationOverlays(params: ConversationOverlayState) {
     val state = params.state
     val viewModel = params.viewModel
+    val clipboard = LocalClipboardManager.current
     params.selectedMessage?.let { msg ->
         MessageActionDialog(
             message = msg,
-            onDismiss = params.onDismissMessage,
-            onReply = {
-                viewModel.startReply(msg)
-                params.onDismissMessage()
+            isStarred = msg.id.value in state.starredIds,
+            actions =
+                MessageActionCallbacks(
+                    onDismiss = params.onDismissMessage,
+                    onReply = {
+                        viewModel.startReply(msg)
+                        params.onDismissMessage()
+                    },
+                    onCopy = {
+                        clipboard.setText(AnnotatedString(msg.bodyText))
+                        params.onDismissMessage()
+                    },
+                    onForward = {
+                        params.onDismissMessage()
+                        params.onStartForward(msg)
+                    },
+                    onToggleStar = {
+                        viewModel.toggleStarMessage(msg.id)
+                        params.onDismissMessage()
+                    },
+                    onInfo = {
+                        params.onDismissMessage()
+                        params.onShowInfo(msg)
+                    },
+                    onReact = { emoji ->
+                        viewModel.reactToMessage(msg, emoji)
+                        params.onDismissMessage()
+                    },
+                    onEdit = {
+                        viewModel.startEdit(msg)
+                        params.onDismissMessage()
+                    },
+                    onRetract = {
+                        viewModel.retractMessage(msg)
+                        params.onDismissMessage()
+                    },
+                ),
+        )
+    }
+    params.infoMessage?.let { msg ->
+        MessageInfoDialog(message = msg, onDismiss = params.onDismissInfo)
+    }
+    params.forwardingMessage?.let { msg ->
+        ForwardMessageDialog(
+            conversations = state.allConversations,
+            onDismiss = params.onDismissForward,
+            onSelect = { conv ->
+                viewModel.forwardMessage(msg, conv)
+                params.onDismissForward()
             },
-            onReact = { emoji ->
-                viewModel.reactToMessage(msg, emoji)
-                params.onDismissMessage()
+        )
+    }
+    if (params.showThemeDialog) {
+        ChatThemeDialog(
+            selectedThemeId = state.activeThemeId,
+            onDismiss = params.onDismissTheme,
+            onSelect = { themeId ->
+                viewModel.setChatTheme(themeId)
+                params.onDismissTheme()
             },
-            onEdit = {
-                viewModel.startEdit(msg)
-                params.onDismissMessage()
-            },
-            onRetract = {
-                viewModel.retractMessage(msg)
-                params.onDismissMessage()
+        )
+    }
+    if (params.showTimerDialog) {
+        DisappearingTimerDialog(
+            currentSeconds = state.disappearingTimerSec,
+            onDismiss = params.onDismissTimer,
+            onSelect = { secs ->
+                viewModel.setDisappearingTimer(secs)
+                params.onDismissTimer()
             },
         )
     }
@@ -282,6 +602,14 @@ private fun ConversationOverlays(params: ConversationOverlayState) {
             )
         }
     }
+    PromptDialogs(state, viewModel)
+}
+
+@Composable
+private fun PromptDialogs(
+    state: ConversationUiState,
+    viewModel: ConversationViewModel,
+) {
     state.extensionResult?.let { res ->
         AlertDialog(
             onDismissRequest = viewModel::clearExtensionResult,
@@ -316,7 +644,7 @@ private fun ConversationOverlays(params: ConversationOverlayState) {
             },
             confirmButton = {
                 TextButton(onClick = viewModel::acceptSuggestedFallback) {
-                    Text("Send via ${d.candidateAddress.protocol.badgeCode}")
+                    Text("Send via ${protocolShortName(d.candidateAddress.protocol)}")
                 }
             },
             dismissButton = { TextButton(onClick = viewModel::dismissSuggestedFallback) { Text("Keep waiting") } },

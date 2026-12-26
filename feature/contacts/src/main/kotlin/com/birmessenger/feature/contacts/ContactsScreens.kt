@@ -62,15 +62,16 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.birmessenger.core.database.AccountRepository
 import com.birmessenger.core.database.PeopleRepository
+import com.birmessenger.core.designsystem.AvatarWithProtocolBadge
 import com.birmessenger.core.designsystem.BirSpacing
 import com.birmessenger.core.designsystem.EmptyStateCard
-import com.birmessenger.core.designsystem.IdentityAvatar
 import com.birmessenger.core.designsystem.ProtocolBadge
 import com.birmessenger.core.model.Account
 import com.birmessenger.core.model.AccountId
@@ -343,6 +344,7 @@ fun PeopleScreen(
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     items(state.people, key = { it.id.value }) { person ->
                         val addrs = state.addresses.filter { it.personId == person.id }
+                        val sortedAddrs = addrs.sortedBy { it.priorityOrder ?: Int.MAX_VALUE }
                         Row(
                             modifier =
                                 Modifier
@@ -351,7 +353,12 @@ fun PeopleScreen(
                                     .padding(horizontal = BirSpacing.Large, vertical = BirSpacing.Medium),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            IdentityAvatar(person.displayName, person.displayName.hashCode())
+                            AvatarWithProtocolBadge(
+                                displayName = person.displayName,
+                                colorSeed = person.displayName.hashCode(),
+                                protocol = sortedAddrs.firstOrNull()?.protocol,
+                                size = 44.dp,
+                            )
                             Spacer(modifier = Modifier.width(BirSpacing.Medium))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -364,8 +371,7 @@ fun PeopleScreen(
                                     horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
                                     verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
                                 ) {
-                                    addrs
-                                        .sortedBy { it.priorityOrder ?: Int.MAX_VALUE }
+                                    sortedAddrs
                                         .take(5)
                                         .forEach { ProtocolBadge(it.protocol) }
                                 }
@@ -460,9 +466,14 @@ fun PersonDetailScreen(
             verticalArrangement = Arrangement.spacedBy(BirSpacing.Medium),
         ) {
             item {
-                Button(onClick = { onOpenChat(person.id) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Open unified conversation")
-                }
+                PersonDetailHeader(
+                    person = person,
+                    addresses = addresses,
+                    canMerge = state.people.size > 1,
+                    onOpenChat = { onOpenChat(person.id) },
+                    onAddAddress = { showAddAddress = true },
+                    onMerge = { showMergeDialog = true },
+                )
             }
 
             item {
@@ -562,6 +573,58 @@ fun PersonDetailScreen(
                 onBack()
             },
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PersonDetailHeader(
+    person: Person,
+    addresses: List<PersonAddress>,
+    canMerge: Boolean,
+    onOpenChat: () -> Unit,
+    onAddAddress: () -> Unit,
+    onMerge: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+    ) {
+        AvatarWithProtocolBadge(
+            displayName = person.displayName,
+            colorSeed = person.displayName.hashCode(),
+            protocol = addresses.firstOrNull()?.protocol,
+            size = 80.dp,
+        )
+        Text(
+            person.displayName,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            "${addresses.size} linked protocol${if (addresses.size == 1) "" else "s"}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+            verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+        ) {
+            Button(onClick = onOpenChat) {
+                Text("Message", maxLines = 1, softWrap = false)
+            }
+            OutlinedButton(onClick = onAddAddress) {
+                Text("Add protocol", maxLines = 1, softWrap = false)
+            }
+            if (canMerge) {
+                OutlinedButton(onClick = onMerge) {
+                    Text("Merge", maxLines = 1, softWrap = false)
+                }
+            }
+        }
     }
 }
 

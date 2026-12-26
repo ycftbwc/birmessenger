@@ -25,8 +25,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import com.birmessenger.core.designsystem.BirLogoMark
 import com.birmessenger.core.designsystem.BirSpacing
 
 /**
@@ -49,6 +51,7 @@ internal fun AppLockGate(
             verticalArrangement = Arrangement.spacedBy(BirSpacing.Large, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            BirLogoMark(size = 64.dp)
             Icon(Icons.Outlined.Lock, contentDescription = "BirMessenger locked")
             Text("BirMessenger is locked", style = MaterialTheme.typography.headlineSmall)
             if (biometricEnabled) {

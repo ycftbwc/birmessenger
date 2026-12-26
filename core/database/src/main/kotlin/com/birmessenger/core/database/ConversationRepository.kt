@@ -68,6 +68,19 @@ class ConversationRepository(
         conversationDao.clearUnread(conversationId.value)
     }
 
+    suspend fun markConversationUnread(conversationId: ConversationId) {
+        conversationDao.markUnread(conversationId.value)
+    }
+
+    suspend fun deleteConversation(conversationId: ConversationId) {
+        conversationDao.deleteById(conversationId.value)
+    }
+
+    suspend fun loadMessagesByIds(ids: Set<String>): List<Message> {
+        if (ids.isEmpty()) return emptyList()
+        return messageDao.listByIds(ids.toList()).map { it.toDomain() }
+    }
+
     suspend fun setMutedUntil(
         conversationId: ConversationId,
         mutedUntilMs: Long?,
@@ -112,6 +125,7 @@ class ConversationRepository(
         securityLevel: SecurityLevel,
         status: MessageStatus = MessageStatus.SENDING,
         protocolExtrasJson: String = "{}",
+        replyToMessageId: MessageId? = null,
     ): Message? =
         database.withTransaction {
             val conv = conversationDao.getById(conversationId.value) ?: return@withTransaction null
@@ -127,6 +141,7 @@ class ConversationRepository(
                     senderAddress = senderAddress,
                     senderDisplayName = senderDisplayName,
                     bodyText = bodyText,
+                    replyToMessageId = replyToMessageId,
                     timestampMs = now,
                     status = status,
                     encryptionLevel = securityLevel,

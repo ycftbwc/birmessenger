@@ -3,6 +3,7 @@ package com.birmessenger.feature.conversation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.birmessenger.core.database.AccountRepository
+import com.birmessenger.core.database.ChatPreferencesStore
 import com.birmessenger.core.database.ConversationRepository
 import com.birmessenger.core.database.OutboxDao
 import com.birmessenger.core.database.PendingOutboxEntity
@@ -26,6 +27,7 @@ import com.birmessenger.core.model.MessageStatus
 import com.birmessenger.core.model.Person
 import com.birmessenger.core.model.PersonAddress
 import com.birmessenger.core.model.PersonId
+import com.birmessenger.core.model.ProtocolType
 import com.birmessenger.core.model.Reaction
 import com.birmessenger.core.model.SecurityLevel
 import com.birmessenger.core.protocol.ActionResult
@@ -96,7 +98,16 @@ data class ConversationUiState(
     val extensionResult: String? = null,
     val downgradePrompt: PendingDowngradePrompt? = null,
     val fallbackPrompt: PendingFallbackPrompt? = null,
+    val starredIds: Set<String> = emptySet(),
+    val activeThemeId: String = DEFAULT_THEME,
+    val disappearingTimerSec: Long = 0L,
+    val draftText: String = "",
+    val allConversations: List<Conversation> = emptyList(),
+    val inChatQuery: String = "",
+    val isArchived: Boolean = false,
 )
+
+private const val DEFAULT_THEME = "TEAL"
 
 class ConversationViewModel(
     private val conversationRepository: ConversationRepository,
@@ -104,6 +115,7 @@ class ConversationViewModel(
     private val accountRepository: AccountRepository,
     private val connectionCoordinator: ConnectionCoordinator,
     private val outboxDao: OutboxDao,
+    private val chatPreferencesStore: ChatPreferencesStore,
 ) : ViewModel() {
     private val json = Json { ignoreUnknownKeys = true }
     private val target = MutableStateFlow<ConversationTarget?>(null)
@@ -116,6 +128,7 @@ class ConversationViewModel(
     private val extensionResult = MutableStateFlow<String?>(null)
     private val downgradePrompt = MutableStateFlow<PendingDowngradePrompt?>(null)
     private val fallbackPrompt = MutableStateFlow<PendingFallbackPrompt?>(null)
+    private val inChatQuery = MutableStateFlow("")
     private var latestAccounts = emptyMap<AccountId, Account>()
     private var latestGroups = emptyList<Group>()
 
@@ -139,6 +152,20 @@ class ConversationViewModel(
                     downgradePrompt = ov.downgradePrompt,
                     fallbackPrompt = ov.fallbackPrompt,
                 )
+            }.combine(prefsFlow()) { base, pf ->
+                val convKey = base.activeConversation?.id?.value
+                val theme = (convKey?.let { pf.perChatThemes[it] } ?: pf.defaultTheme)
+                val timer = convKey?.let { pf.timers[it] } ?: 0L
+                val draft = convKey?.let { pf.drafts[it] }.orEmpty()
+                val archived = convKey != null && convKey in pf.archivedIds
+                base.copy(
+                    starredIds = pf.starredIds,
+                    activeThemeId = theme,
+                    disappearingTimerSec = timer,
+                    draftText = draft,
+                    inChatQuery = pf.query,
+                    isArchived = archived,
+                )
             }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
@@ -155,6 +182,23 @@ class ConversationViewModel(
             },
         ) { c, p -> MergedOverlay(c.ov, c.reply, c.edit, c.attach, p.notice, p.ext, p.dg, p.fb) }
 
+    private fun prefsFlow() =
+        combine(
+            combine(
+                chatPreferencesStore.starredMessageIds,
+                chatPreferencesStore.archivedConversationIds,
+                chatPreferencesStore.defaultChatTheme,
+            ) { s, a, dt -> Triple(s, a, dt) },
+            combine(
+                chatPreferencesStore.perChatThemes,
+                chatPreferencesStore.disappearingTimersSec,
+                chatPreferencesStore.drafts,
+            ) { pt, tm, dr -> Triple(pt, tm, dr) },
+            inChatQuery,
+        ) { (starred, archived, defaultTheme), (perChat, timers, drafts), query ->
+            PrefsOverlay(starred, archived, defaultTheme, perChat, timers, drafts, query)
+        }
+
     private fun observeUnified(
         identityId: IdentityId,
         personId: PersonId,
@@ -163,9 +207,8 @@ class ConversationViewModel(
         peopleRepository.observeAddressesForPerson(personId),
         conversationRepository.observeForPerson(identityId, personId),
         conversationRepository.observeUnifiedTimeline(identityId, personId),
-        accountRepository.observeByIdentity(identityId),
-    ) { people, addrs, threads, timeline, accounts ->
-        latestAccounts = accounts.associateBy { it.id }
+        conversationRepository.observeByIdentity(identityId),
+    ) { people, addrs, threads, timeline, allConvs ->
         val person = people.firstOrNull { it.id == personId }
         val filter = threadFilter.value
         val filtered =
@@ -183,7 +226,11 @@ class ConversationViewModel(
             selectedThreadFilter = filter,
             messages = filtered,
             addresses = addrs,
+            allConversations = allConvs,
         )
+    }.combine(accountRepository.observeByIdentity(identityId)) { base, accounts ->
+        latestAccounts = accounts.associateBy { it.id }
+        base
     }
 
     private fun observeSingle(
@@ -206,6 +253,7 @@ class ConversationViewModel(
             reactions = reactions.groupBy { it.messageId },
             attachments = attachments.groupBy { it.messageId },
             typingUsers = typingMap[conversationId].orEmpty(),
+            allConversations = convs,
         )
     }.combine(accountRepository.observeByIdentity(identityId)) { base, accounts ->
         latestAccounts = accounts.associateBy { it.id }
@@ -222,6 +270,7 @@ class ConversationViewModel(
             pendingAttachment.value = null
             statusNotice.value = null
             extensionResult.value = null
+            inChatQuery.value = ""
         }
         if (newTarget is ConversationTarget.SingleConversation) {
             viewModelScope.launch { conversationRepository.markConversationRead(newTarget.conversationId) }
@@ -234,6 +283,15 @@ class ConversationViewModel(
 
     fun selectOverrideAddress(addressId: AddressId?) {
         overrideAddressId.value = addressId
+    }
+
+    fun updateInChatQuery(query: String) {
+        inChatQuery.value = query
+    }
+
+    fun updateDraft(text: String) {
+        val convId = uiState.value.activeConversation?.id ?: return
+        chatPreferencesStore.setDraft(convId, text)
     }
 
     fun startReply(message: Message) {
@@ -254,6 +312,77 @@ class ConversationViewModel(
 
     fun setPendingAttachment(attachment: PendingAttachment?) {
         pendingAttachment.value = attachment
+    }
+
+    fun toggleStarMessage(messageId: MessageId) {
+        val starred = chatPreferencesStore.toggleStarred(messageId)
+        statusNotice.value = if (starred) "Message starred" else "Removed from starred"
+    }
+
+    fun setChatTheme(themeId: String?) {
+        val conv = uiState.value.activeConversation ?: return
+        chatPreferencesStore.setChatTheme(conv.id, themeId)
+    }
+
+    fun setDisappearingTimer(seconds: Long) {
+        val conv = uiState.value.activeConversation ?: return
+        chatPreferencesStore.setDisappearingTimer(conv.id, seconds)
+        if (conv.protocol == ProtocolType.DELTA_CHAT) {
+            dispatchExtension("set_disappearing_timer", mapOf("seconds" to seconds.toString()))
+        }
+        statusNotice.value = if (seconds <= 0L) "Disappearing messages off" else "Disappearing timer updated"
+    }
+
+    fun toggleArchiveConversation() {
+        val conv = uiState.value.activeConversation ?: return
+        val next = conv.id.value !in chatPreferencesStore.archivedConversationIds.value
+        chatPreferencesStore.setArchived(conv.id, next)
+        statusNotice.value = if (next) "Chat archived" else "Chat unarchived"
+    }
+
+    fun deleteConversation(onDeleted: () -> Unit) {
+        val conv = uiState.value.activeConversation ?: return
+        viewModelScope.launch {
+            chatPreferencesStore.setArchived(conv.id, false)
+            chatPreferencesStore.setDraft(conv.id, "")
+            conversationRepository.deleteConversation(conv.id)
+            onDeleted()
+        }
+    }
+
+    fun forwardMessage(
+        message: Message,
+        targetConv: Conversation,
+    ) {
+        viewModelScope.launch {
+            val forwardedBody = message.bodyText.ifBlank { return@launch }
+            val session = connectionCoordinator.activeSession(targetConv.accountId)
+            val msg =
+                conversationRepository.recordOutgoingMessage(
+                    conversationId = targetConv.id,
+                    senderAddress = "me",
+                    senderDisplayName = "You",
+                    bodyText = forwardedBody,
+                    securityLevel = targetConv.encryptionLevel,
+                    status = if (session != null) MessageStatus.SENDING else MessageStatus.SENT,
+                ) ?: return@launch
+            if (session != null) {
+                val res =
+                    session.sendMessage(
+                        SendRequest(
+                            localMessageId = msg.id,
+                            conversationId = targetConv.id,
+                            nativeTarget = targetConv.nativeConversationId,
+                            bodyText = forwardedBody,
+                            minimumSecurityLevel = targetConv.encryptionLevel,
+                        ),
+                    )
+                handleSendResult(msg.id, res, "Forwarded to ${targetConv.title}")
+            } else {
+                conversationRepository.updateMessageStatus(msg.id, MessageStatus.DELIVERED)
+                statusNotice.value = "Forwarded to ${targetConv.title}"
+            }
+        }
     }
 
     fun reactToMessage(
@@ -396,15 +525,16 @@ class ConversationViewModel(
         val text = bodyText.trim()
         if (text.isEmpty() && attach == null) return
         val state = uiState.value
-        val replyNative = replyTo.value?.nativeMessageId
+        val replyMsg = replyTo.value
         clearComposerContext()
+        state.activeConversation?.id?.let { chatPreferencesStore.setDraft(it, "") }
 
         if (state.person == null) {
             val conv = state.activeConversation ?: return
-            dispatchSingleConversation(conv, text, replyNative, attach, extras)
+            dispatchSingleConversation(conv, text, replyMsg, attach, extras)
             return
         }
-        resolveAndSendUnified(state, text, replyNative, attach, extras)
+        resolveAndSendUnified(state, text, replyMsg, attach, extras)
     }
 
     fun confirmDowngrade() {
@@ -454,7 +584,7 @@ class ConversationViewModel(
     private fun dispatchSingleConversation(
         conv: Conversation,
         text: String,
-        replyNative: String?,
+        replyMsg: Message?,
         attach: PendingAttachment?,
         extras: Map<String, String>,
     ) {
@@ -469,6 +599,7 @@ class ConversationViewModel(
                     bodyText = displayBody,
                     securityLevel = conv.encryptionLevel,
                     status = if (liveSession != null) MessageStatus.SENDING else MessageStatus.SENT,
+                    replyToMessageId = replyMsg?.id,
                 ) ?: return@launch
             persistAttachmentIfAny(msg.id, attach)
             if (liveSession != null) {
@@ -479,7 +610,7 @@ class ConversationViewModel(
                             conversationId = conv.id,
                             nativeTarget = conv.nativeConversationId,
                             bodyText = text,
-                            replyToNativeId = replyNative,
+                            replyToNativeId = replyMsg?.nativeMessageId,
                             minimumSecurityLevel = conv.encryptionLevel,
                             extras = extras,
                             attachmentLocalPath = attach?.localPath,
@@ -498,7 +629,7 @@ class ConversationViewModel(
     private fun resolveAndSendUnified(
         state: ConversationUiState,
         text: String,
-        replyNative: String?,
+        replyMsg: Message?,
         attach: PendingAttachment?,
         extras: Map<String, String>,
     ) {
@@ -530,7 +661,7 @@ class ConversationViewModel(
                     } else {
                         null
                     }
-                dispatchToAddress(text, decision.address, decision.securityLevel, notice, replyNative, attach, extras)
+                dispatchToAddress(text, decision.address, decision.securityLevel, notice, replyMsg, attach, extras)
             }
             is SendTargetDecision.ConfirmDowngrade -> downgradePrompt.value = PendingDowngradePrompt(text, decision)
             is SendTargetDecision.SuggestFallback -> fallbackPrompt.value = PendingFallbackPrompt(text, decision)
@@ -543,7 +674,7 @@ class ConversationViewModel(
         address: PersonAddress,
         securityLevel: SecurityLevel,
         notice: String?,
-        replyNative: String? = null,
+        replyMsg: Message? = null,
         attach: PendingAttachment? = null,
         extras: Map<String, String> = emptyMap(),
     ) {
@@ -559,6 +690,7 @@ class ConversationViewModel(
                     bodyText = bodyText.ifBlank { attach?.fileName.orEmpty() },
                     securityLevel = securityLevel,
                     status = if (liveSession != null) MessageStatus.SENDING else MessageStatus.SENT,
+                    replyToMessageId = replyMsg?.id,
                 ) ?: return@launch
             persistAttachmentIfAny(msg.id, attach)
             if (liveSession != null) {
@@ -569,7 +701,7 @@ class ConversationViewModel(
                             conversationId = convId,
                             nativeTarget = address.nativeAddress,
                             bodyText = bodyText,
-                            replyToNativeId = replyNative,
+                            replyToNativeId = replyMsg?.nativeMessageId,
                             minimumSecurityLevel = securityLevel,
                             extras = extras,
                             attachmentLocalPath = attach?.localPath,
@@ -685,6 +817,16 @@ class ConversationViewModel(
         val extensionResult: String?,
         val downgradePrompt: PendingDowngradePrompt?,
         val fallbackPrompt: PendingFallbackPrompt?,
+    )
+
+    private data class PrefsOverlay(
+        val starredIds: Set<String>,
+        val archivedIds: Set<String>,
+        val defaultTheme: String,
+        val perChatThemes: Map<String, String>,
+        val timers: Map<String, Long>,
+        val drafts: Map<String, String>,
+        val query: String,
     )
 
     companion object {

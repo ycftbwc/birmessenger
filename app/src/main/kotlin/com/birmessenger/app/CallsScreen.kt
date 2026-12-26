@@ -5,12 +5,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.CallMade
+import androidx.compose.material.icons.automirrored.outlined.CallMissed
+import androidx.compose.material.icons.automirrored.outlined.CallReceived
+import androidx.compose.material.icons.outlined.AddCall
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CallEnd
 import androidx.compose.material.icons.outlined.Cameraswitch
@@ -24,12 +30,17 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,18 +50,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.birmessenger.core.designsystem.AvatarWithProtocolBadge
 import com.birmessenger.core.designsystem.BirSpacing
 import com.birmessenger.core.designsystem.EmptyStateCard
 import com.birmessenger.core.designsystem.EncryptionBadge
-import com.birmessenger.core.designsystem.ProtocolBadge
+import com.birmessenger.core.designsystem.ProtocolIconBadge
+import com.birmessenger.core.designsystem.formatRelativeTime
+import com.birmessenger.core.designsystem.protocolShortName
 import com.birmessenger.core.model.Account
 import com.birmessenger.core.model.CallRecord
+import com.birmessenger.core.model.MessageDirection
 import com.birmessenger.core.model.ProtocolType
 import com.birmessenger.core.protocol.ActiveCallState
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun CallsScreen(
     activeCall: ActiveCallState?,
@@ -61,123 +78,75 @@ internal fun CallsScreen(
     onHangup: () -> Unit,
     onCallControl: (String, Map<String, String>) -> Unit,
 ) {
-    var selectedAccount by remember(callableAccounts) { mutableStateOf(callableAccounts.firstOrNull()) }
-    var targetUri by remember { mutableStateOf("") }
+    var showDialerSheet by remember { mutableStateOf(false) }
     var showDialpad by remember { mutableStateOf(false) }
     var showTransfer by remember { mutableStateOf(false) }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(BirSpacing.Large),
-        verticalArrangement = Arrangement.spacedBy(BirSpacing.Medium),
-    ) {
-        activeCall?.let { call ->
-            item {
-                ActiveCallCard(
-                    call = call,
-                    onAnswer = onAnswer,
-                    onHangup = onHangup,
-                    onCallControl = onCallControl,
-                    onOpenDialpad = { showDialpad = true },
-                    onOpenTransfer = { showTransfer = true },
-                )
+    Scaffold(
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showDialerSheet = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) {
+                Icon(Icons.Outlined.AddCall, contentDescription = "New call")
             }
-        }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(BirSpacing.Large),
-                    verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-                ) {
-                    Text("Start in-app call", style = MaterialTheme.typography.titleMedium)
-                    if (callableAccounts.isEmpty()) {
-                        Text(
-                            "Add a SIP, Matrix, or XMPP account to place encrypted calls in-app.",
-                            style = MaterialTheme.typography.bodySmall,
+        },
+    ) { fabPadding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(fabPadding),
+            verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+        ) {
+            activeCall?.let { call ->
+                item {
+                    Column(modifier = Modifier.padding(BirSpacing.Large)) {
+                        ActiveCallCard(
+                            call = call,
+                            onAnswer = onAnswer,
+                            onHangup = onHangup,
+                            onCallControl = onCallControl,
+                            onOpenDialpad = { showDialpad = true },
+                            onOpenTransfer = { showTransfer = true },
                         )
-                    } else {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
-                            verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
-                        ) {
-                            callableAccounts.forEach { acc ->
-                                FilterChip(
-                                    selected = selectedAccount?.id == acc.id,
-                                    onClick = { selectedAccount = acc },
-                                    label = { Text(acc.protocol.badgeCode, maxLines = 1, softWrap = false) },
-                                )
-                            }
-                        }
-                        OutlinedTextField(
-                            value = targetUri,
-                            onValueChange = { targetUri = it },
-                            label = { Text("SIP URI, JID, or Matrix room ID") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
-                            verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
-                        ) {
-                            Button(
-                                onClick = { selectedAccount?.let { onPlaceCall(it, targetUri.trim(), false) } },
-                                enabled = selectedAccount != null && targetUri.isNotBlank(),
-                            ) {
-                                Icon(Icons.Outlined.Call, contentDescription = null)
-                                Text(" Audio", maxLines = 1, softWrap = false)
-                            }
-                            OutlinedButton(
-                                onClick = { selectedAccount?.let { onPlaceCall(it, targetUri.trim(), true) } },
-                                enabled = selectedAccount != null && targetUri.isNotBlank(),
-                            ) {
-                                Icon(Icons.Outlined.Videocam, contentDescription = null)
-                                Text(" Video", maxLines = 1, softWrap = false)
-                            }
-                        }
                     }
                 }
             }
-        }
-        if (callHistory.isEmpty()) {
-            item {
-                EmptyStateCard(
-                    title = "No recent calls",
-                    body = "SIP, MatrixRTC, and XMPP Jingle calls appear here with Telecom integration.",
-                )
-            }
-        } else {
-            items(callHistory, key = { it.id.value }) { rec ->
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(BirSpacing.Medium),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall)) {
-                                ProtocolBadge(rec.protocol)
-                                EncryptionBadge(rec.securityLevel)
-                            }
-                            val kind = if (rec.isVideo) "Video" else "Audio"
-                            Text(
-                                "${rec.direction.name.lowercase()} · $kind · ${rec.state}",
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        val matching = callableAccounts.firstOrNull { it.protocol == rec.protocol }
-                        val convId = rec.conversationId
-                        if (matching != null && convId != null) {
-                            IconButton(onClick = { onPlaceCall(matching, convId.value, rec.isVideo) }) {
-                                Icon(Icons.Outlined.Call, contentDescription = "Redial")
-                            }
-                        }
+            if (callHistory.isEmpty()) {
+                item {
+                    Column(modifier = Modifier.padding(BirSpacing.Large)) {
+                        EmptyStateCard(
+                            title = "No recent calls",
+                            body = "Tap the call button to place encrypted SIP, Matrix, or XMPP calls.",
+                        )
                     }
+                }
+            } else {
+                item {
+                    Text(
+                        "Recent",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = BirSpacing.Large, vertical = BirSpacing.Small),
+                    )
+                }
+                items(callHistory, key = { it.id.value }) { rec ->
+                    CallLogRow(rec, callableAccounts, onPlaceCall)
+                    HorizontalDivider(modifier = Modifier.padding(start = CALL_DIVIDER_INSET_DP.dp))
                 }
             }
         }
     }
 
+    if (showDialerSheet) {
+        NewCallBottomSheet(
+            callableAccounts = callableAccounts,
+            onDismiss = { showDialerSheet = false },
+            onPlaceCall = { acc, target, video ->
+                onPlaceCall(acc, target, video)
+                showDialerSheet = false
+            },
+        )
+    }
     if (showDialpad) {
         DtmfDialpadDialog(
             onDismiss = { showDialpad = false },
@@ -192,6 +161,138 @@ internal fun CallsScreen(
                 showTransfer = false
             },
         )
+    }
+}
+
+@Composable
+private fun CallLogRow(
+    rec: CallRecord,
+    callableAccounts: List<Account>,
+    onPlaceCall: (Account, String, Boolean) -> Unit,
+) {
+    val label = rec.conversationId?.value ?: protocolShortName(rec.protocol)
+    val isMissed = rec.state.contains("MISSED", ignoreCase = true)
+    val dirIcon =
+        when {
+            isMissed -> Icons.AutoMirrored.Outlined.CallMissed
+            rec.direction == MessageDirection.INCOMING -> Icons.AutoMirrored.Outlined.CallReceived
+            else -> Icons.AutoMirrored.Outlined.CallMade
+        }
+    val dirColor = if (isMissed) MaterialTheme.colorScheme.error else Color(CALL_GREEN_ARGB)
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = BirSpacing.Large, vertical = BirSpacing.Medium),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AvatarWithProtocolBadge(
+            displayName = label,
+            colorSeed = label.hashCode(),
+            protocol = rec.protocol,
+            size = 46.dp,
+        )
+        Spacer(modifier = Modifier.width(BirSpacing.Medium))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (isMissed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+            ) {
+                Icon(dirIcon, contentDescription = null, tint = dirColor)
+                EncryptionBadge(rec.securityLevel)
+                Text(
+                    formatRelativeTime(rec.startedAtMs),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        val matching = callableAccounts.firstOrNull { it.protocol == rec.protocol }
+        val convId = rec.conversationId
+        if (matching != null && convId != null) {
+            IconButton(onClick = { onPlaceCall(matching, convId.value, rec.isVideo) }) {
+                Icon(
+                    if (rec.isVideo) Icons.Outlined.Videocam else Icons.Outlined.Call,
+                    contentDescription = "Redial",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun NewCallBottomSheet(
+    callableAccounts: List<Account>,
+    onDismiss: () -> Unit,
+    onPlaceCall: (Account, String, Boolean) -> Unit,
+) {
+    var selectedAccount by remember(callableAccounts) { mutableStateOf(callableAccounts.firstOrNull()) }
+    var targetUri by remember { mutableStateOf("") }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(BirSpacing.Large)
+                    .padding(bottom = BirSpacing.Large),
+            verticalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+        ) {
+            Text("Start encrypted call", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            if (callableAccounts.isEmpty()) {
+                Text(
+                    "Connect a SIP, Matrix, or XMPP account in Settings → Connected Accounts first.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+                    verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+                ) {
+                    callableAccounts.forEach { acc ->
+                        FilterChip(
+                            selected = selectedAccount?.id == acc.id,
+                            onClick = { selectedAccount = acc },
+                            leadingIcon = { ProtocolIconBadge(acc.protocol, size = 18.dp) },
+                            label = { Text(protocolShortName(acc.protocol), maxLines = 1, softWrap = false) },
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = targetUri,
+                    onValueChange = { targetUri = it },
+                    label = { Text("SIP URI, JID, or Matrix room ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
+                    verticalArrangement = Arrangement.spacedBy(BirSpacing.XSmall),
+                ) {
+                    Button(
+                        onClick = { selectedAccount?.let { onPlaceCall(it, targetUri.trim(), false) } },
+                        enabled = selectedAccount != null && targetUri.isNotBlank(),
+                    ) {
+                        Icon(Icons.Outlined.Call, contentDescription = null)
+                        Text(" Audio", maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(
+                        onClick = { selectedAccount?.let { onPlaceCall(it, targetUri.trim(), true) } },
+                        enabled = selectedAccount != null && targetUri.isNotBlank(),
+                    ) {
+                        Icon(Icons.Outlined.Videocam, contentDescription = null)
+                        Text(" Video", maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -214,7 +315,7 @@ private fun ActiveCallCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
             ) {
-                ProtocolBadge(call.protocol)
+                ProtocolIconBadge(call.protocol, size = 28.dp)
                 Text(
                     call.peerLabel,
                     style = MaterialTheme.typography.titleMedium,
@@ -341,3 +442,6 @@ private fun TransferCallDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
+
+private const val CALL_DIVIDER_INSET_DP = 76
+private const val CALL_GREEN_ARGB = 0xFF00A884

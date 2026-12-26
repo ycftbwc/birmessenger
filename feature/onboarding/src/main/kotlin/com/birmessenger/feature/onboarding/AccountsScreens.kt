@@ -1,6 +1,7 @@
 package com.birmessenger.feature.onboarding
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -57,6 +59,7 @@ import com.birmessenger.core.database.AccountRepository
 import com.birmessenger.core.designsystem.BirSpacing
 import com.birmessenger.core.designsystem.EmptyStateCard
 import com.birmessenger.core.designsystem.ProtocolBadge
+import com.birmessenger.core.designsystem.ProtocolIconBadge
 import com.birmessenger.core.model.Account
 import com.birmessenger.core.model.AccountId
 import com.birmessenger.core.model.ConnectionState
@@ -242,7 +245,11 @@ fun AccountsScreen(
         },
     ) { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = BirSpacing.Large),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(horizontal = BirSpacing.Large),
             verticalArrangement = Arrangement.spacedBy(BirSpacing.Medium),
         ) {
             state.statusNotice?.let { notice ->
@@ -264,6 +271,7 @@ fun AccountsScreen(
                         val connState = state.connectionStates[account.id] ?: account.state
                         Card(modifier = Modifier.fillMaxWidth()) {
                             ListItem(
+                                leadingContent = { ProtocolIconBadge(account.protocol, size = 32.dp) },
                                 headlineContent = {
                                     Text(
                                         account.label,
@@ -321,6 +329,10 @@ fun AddAccountScreen(
 
     val activePlugin = state.plugins.firstOrNull { it.type == selectedType }
 
+    BackHandler(enabled = selectedType != null) {
+        selectedType = null
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -377,6 +389,7 @@ fun AddAccountScreen(
                                 horizontalArrangement = Arrangement.spacedBy(BirSpacing.Small),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                ProtocolIconBadge(plugin.type, size = 32.dp)
                                 ProtocolBadge(plugin.type)
                                 Text(
                                     schema.title,

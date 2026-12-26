@@ -53,6 +53,7 @@ data class InboxFilter(
     val groupId: GroupId? = null,
     val unreadOnly: Boolean = false,
     val query: String = "",
+    val groupsOnly: Boolean = false,
 )
 
 /**
@@ -130,6 +131,7 @@ object UnifiedInboxAggregator {
         query: String,
     ): Boolean {
         if (filter.unreadOnly && entry.totalUnread <= 0) return false
+        if (filter.groupsOnly && entry !is InboxEntry.ProtocolRoom) return false
         if (filter.protocol != null) {
             val hasProtocol =
                 when (entry) {
