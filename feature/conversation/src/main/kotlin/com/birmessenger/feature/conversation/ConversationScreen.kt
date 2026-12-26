@@ -127,6 +127,7 @@ fun ConversationScreen(
 
     Scaffold(
         containerColor = chatTheme.chatBackground(darkTheme),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             ConversationTopBar(
@@ -295,6 +296,7 @@ private fun ConversationTopBar(
         Surface(
             shape = RoundedCornerShape(TOP_BAR_CORNER_DP.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = FLOATING_BAR_ALPHA),
+            contentColor = MaterialTheme.colorScheme.onSurface,
             shadowElevation = TOP_BAR_ELEVATION_DP.dp,
             modifier = Modifier.fillMaxWidth().heightIn(min = TOP_BAR_MIN_HEIGHT_DP.dp),
         ) {
@@ -450,6 +452,7 @@ private fun ConversationMessageList(
                     }
                 },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 modifier =
                     Modifier
                         .align(Alignment.BottomEnd)
@@ -523,6 +526,7 @@ private fun DateDividerPill(label: String) {
     ) {
         Surface(
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             shape = RoundedCornerShape(10.dp),
             tonalElevation = 1.dp,
         ) {

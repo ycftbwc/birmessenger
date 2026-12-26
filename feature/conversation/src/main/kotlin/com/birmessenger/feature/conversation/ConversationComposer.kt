@@ -347,6 +347,7 @@ private fun PillInputSurface(
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = COMPOSER_ALPHA),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(PILL_RADIUS_DP.dp),
         shadowElevation = 2.dp,
         modifier = modifier,

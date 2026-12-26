@@ -347,6 +347,7 @@ private fun FloatingShellTopBar(state: ShellTopBarState) {
         Surface(
             shape = RoundedCornerShape(FLOATING_BAR_CORNER_DP.dp),
             color = barColor,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             shadowElevation = FLOATING_TOP_ELEVATION_DP.dp,
             modifier = Modifier.fillMaxWidth().heightIn(min = FLOATING_BAR_HEIGHT_DP.dp),
         ) {
@@ -754,6 +755,7 @@ private fun ShellNavigationBar(
             Surface(
                 shape = RoundedCornerShape(FLOATING_BAR_CORNER_DP.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 shadowElevation = FLOATING_NAV_ELEVATION_DP.dp,
                 modifier = Modifier.fillMaxWidth(),
             ) {

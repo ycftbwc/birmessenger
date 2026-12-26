@@ -145,6 +145,7 @@ internal fun MessageBubble(
     ) {
         Surface(
             color = container,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             shape = bubbleShape,
             tonalElevation = 1.dp,
             modifier =
@@ -183,7 +184,12 @@ internal fun MessageBubble(
                     }
                 }
                 if (message.isRetracted) {
-                    Text("Message deleted", style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic)
+                    Text(
+                        "Message deleted",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontStyle = FontStyle.Italic,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 } else if (message.bodyText.isNotBlank()) {
                     Text(text = message.bodyText, style = MaterialTheme.typography.bodyMedium)
                 }
@@ -216,6 +222,7 @@ internal fun MessageBubble(
 private fun QuotedReplyPreview(quoted: Message) {
     Surface(
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(8.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -337,7 +344,12 @@ private fun MessageMetaRow(
             Spacer(modifier = Modifier.width(3.dp))
         }
         if (message.isEdited) {
-            Text("edited · ", style = MaterialTheme.typography.labelSmall, fontStyle = FontStyle.Italic)
+            Text(
+                "edited · ",
+                style = MaterialTheme.typography.labelSmall,
+                fontStyle = FontStyle.Italic,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         Text(
             text = formatRelativeTime(message.timestampMs),
@@ -398,6 +410,7 @@ internal fun MessageActionDialog(
                 shape = RoundedCornerShape(REACTION_PILL_DP.dp),
                 shadowElevation = 4.dp,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = BirSpacing.Small, vertical = BirSpacing.XSmall),
@@ -423,6 +436,7 @@ internal fun MessageActionDialog(
                 shape = RoundedCornerShape(ACTION_CARD_RADIUS_DP.dp),
                 shadowElevation = 4.dp,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(vertical = BirSpacing.XSmall)) {

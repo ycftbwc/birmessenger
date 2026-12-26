@@ -353,6 +353,7 @@ private fun SettingsGroupCard(
             colors =
                 CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(CARD_ALPHA),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                 ),
             modifier = Modifier.fillMaxWidth(),
         ) {
